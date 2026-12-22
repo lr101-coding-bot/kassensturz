@@ -53,7 +53,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     const { savedOn, held, transfers, ...savings } = loadSavings(db, today(), spending)
     const { valueAt, ...portfolio } = loadPortfolio(db, today())
     return {
-      today: today(), demo: db.setting('demo') === '1', canUndo: db.canUndo, passwordLogin: !!auth,
+      today: today(), synced: db.setting('synced') ?? null, look: { brand: null, ground: null, groundDark: null, ...Object.fromEntries(db.all('SELECT * FROM look').map((r) => [r.field, r.color])) }, demo: db.setting('demo') === '1', canUndo: db.canUndo, passwordLogin: !!auth,
       spending, portfolio, savings, wealth: loadWealth(today(), held, portfolio, savings, valueAt, savedOn, transfers), files: loadFiles(db), excluded: excludedPaths(db), formats: formatList(db),
       names: holderNames(db), nextcloud: cloud && { url: cloud.url, user: cloud.user, folder: cloud.folder, fromEnv: !!fromEnv },
     }
@@ -212,7 +212,8 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     if ('error' in quotes) throw quotes.error
     const { failed } = quotes
     if (outcomes.length) db.forgetUndo()
-    const read = summary(outcomes, before) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up under Statements.')
+    if (!problem) db.set('synced', new Date().toISOString())
+    const read = summary(outcomes, before) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up in Settings.')
     const news = failed.length ? `No new price for ${failed.join(', ')}.` : db.get('SELECT 1 FROM etfs') ? 'Prices are up to date.' : ''
     return reply(c, [read, problem, news].filter(Boolean).join(' '))
   }))

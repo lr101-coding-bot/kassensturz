@@ -46,12 +46,12 @@ export function StoresView({ view, setView, goToStatements }: { view: StoresStat
   const top = <><WealthNow /><PeriodBar /><WealthChart /></>
   if (start > upTo || end < from) return <>{top}<section className="panel"><h2>Spending</h2><p className="soft">Your statements cover {nice(from)} to {nice(upTo)}, so there is nothing for {title}.</p></section></>
   const period = periodOf(when, spending, narrow)
-  const colorOf = (store: string) => categoryColor(categories.indexOf(stores[store].category ?? ''))
+  const colorOf = (store: string) => categoryColor(spending, stores[store].category)
   const rows = storeRows(payments, period, colorOf)
   const shopRows = rows.filter((r) => !stores[r.name].regular), billRows = rows.filter((r) => stores[r.name].regular)
   const bills = billRows.length ? combine('Regular bills', 'var(--reg-on)', billRows) : null
   const groupsOf = (list: Row[]) => [...categories, UNSORTED]
-    .map((c, i) => combine(c, categoryColor(i < categories.length ? i : -1), list.filter((r) => (stores[r.name].category ?? UNSORTED) === c))).filter((g) => g.count)
+    .map((c) => combine(c, categoryColor(spending, c), list.filter((r) => (stores[r.name].category ?? UNSORTED) === c))).filter((g) => g.count)
   const groups = groupsOf(shopRows)
   const shown = grouped ? groups : shopRows
   const unsorted = rows.filter((r) => !stores[r.name].category).sort((a, b) => b.cents - a.cents)

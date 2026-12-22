@@ -1,18 +1,17 @@
 import { useRef, useState, type DragEvent } from 'react'
-import { Confirm, Edit, Field, LineForm } from './controls.tsx'
+import { Confirm, Edit } from './controls.tsx'
 import { iban, nice, plural } from './format.ts'
 import { useApp } from './hooks.ts'
 import { Unread } from './unread.tsx'
 
 const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 
-export function StatementsView({ signOut, refresh }: { signOut: () => void; refresh: () => Promise<void> }) {
-  const { state: { files, formats, nextcloud, names, spending, passwordLogin }, send, edit } = useApp()
+export function StatementsView({ refresh }: { refresh: () => Promise<void> }) {
+  const { state: { files, formats, nextcloud }, send } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [connecting, setConnecting] = useState(false)
   const [all, setAll] = useState(false)
 
   const upload = async (list: FileList | null) => {
@@ -36,20 +35,7 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
         <input ref={input} type="file" multiple accept=".pdf,.csv,.xlsx,.txt" hidden onChange={(e) => void upload(e.target.files)} />
         <button type="button" className="btn" disabled={busy} onClick={() => input.current!.click()}>{busy ? 'Reading…' : 'Choose files'}</button>
         {error && <p className="err" role="alert">{error}</p>}
-      </section>
-      <section className="panel">
-        <header><h2>Nextcloud folder</h2>{nextcloud && !nextcloud.fromEnv && !connecting && <span className="acts"><button type="button" className="link" onClick={() => setConnecting(true)}>Change</button><Confirm sure="Disconnect" onConfirm={() => void send('DELETE', '/nextcloud')}>Disconnect</Confirm></span>}</header>
-        {nextcloud && !connecting ? <p><b>/{nextcloud.folder.replace(/^\/+/, '')}</b> on {nextcloud.url.replace(/^https?:\/\//, '')}, as {nextcloud.user}. Refresh reads files it has not seen before, also from subfolders.</p> : (
-          <>
-            <p>Connect the folder with your statements, and the app reads them. Refresh looks for new ones. Create an app password in Nextcloud under Settings, Security.</p>
-            <LineForm action="Connect" submit={async (f) => { const problem = await send('PUT', '/nextcloud', { url: f.text('url'), user: f.text('user'), password: f.text('password'), folder: f.text('folder') }); if (!problem) { setConnecting(false); void refresh() } return problem }}>
-              <Field label="Address"><input name="url" inputMode="url" placeholder="https://cloud.example.org" defaultValue={nextcloud?.url} required /></Field>
-              <Field label="User name"><input name="user" autoComplete="off" defaultValue={nextcloud?.user} required /></Field>
-              <Field label="App password"><input name="password" type="password" autoComplete="new-password" placeholder={nextcloud ? 'unchanged' : ''} required={!nextcloud} /></Field>
-              <Field label="Folder"><input name="folder" placeholder="Finanzen/Kontoauszüge" defaultValue={nextcloud?.folder} /></Field>
-            </LineForm>
-          </>
-        )}
+        {!nextcloud && <p className="small soft hint">Or let the app read them from your Nextcloud: connect a folder in <a className="link" href="#settings">Settings</a>.</p>}
       </section>
       <Unread refresh={refresh} />
       {read.length > 0 && (
@@ -82,20 +68,6 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
           <p className="small soft hint">If a bank changes its layout, teach the new one as well. The old one stays for older statements.</p>
         </section>
       )}
-      <section className="panel">
-        <header><h2>Your name</h2></header>
-        <p>Transfers between accounts in this name are neither spending nor income. It is read from your statements.</p>
-        <p className="plan">{names.map((n, i) => <span key={n}><Edit kind="text" value={n} optional label="Your name" save={(v) => send('PUT', '/names', { names: names.map((x, j) => (j === i ? v ?? '' : x)) })} /> </span>)}<Edit key={names.length} kind="text" value={null} optional empty={names.length ? 'Add another spelling' : 'Add your name'} label="Your name" save={(v) => send('PUT', '/names', { names: [...names, v ?? ''] })} /></p>
-      </section>
-      <section className="panel">
-        <header><h2>Categories</h2></header>
-        <table className="list"><tbody>{spending.categories.map((c) => (
-          <tr key={c}><td className="wrap"><Edit kind="text" value={c} label="Category" save={(to) => edit('category.rename', { name: c, to })} /></td>
-            <td className="num soft">{plural(Object.values(spending.stores).filter((s) => s.category === c).length, 'store')}</td>
-            <td className="num"><button type="button" className="link" aria-label={`Remove ${c}`} onClick={() => void edit('category.remove', { name: c })}>Remove</button></td></tr>
-        ))}</tbody></table>
-      </section>
-      {passwordLogin && <button type="button" className="btn alt" onClick={signOut}>Sign out</button>}
     </>
   )
 }

@@ -86,10 +86,12 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [
   `CREATE TABLE line_edits (line TEXT PRIMARY KEY, account TEXT NOT NULL, date TEXT, cents INTEGER, skip INTEGER);`,
   // What was in a bank account at the end of a day, entered by the user
   `CREATE TABLE balances (account TEXT NOT NULL, date TEXT NOT NULL, cents INTEGER NOT NULL, PRIMARY KEY (account, date));`,
+  // Colours the user chose
+  `ALTER TABLE categories ADD COLUMN color TEXT; CREATE TABLE look (field TEXT PRIMARY KEY, color TEXT NOT NULL);`,
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
-const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'excluded', 'line_edits', 'balances']
+const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'excluded', 'line_edits', 'balances', 'look']
 
 type Row = Record<string, any>
 

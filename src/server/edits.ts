@@ -31,6 +31,13 @@ const sparplanDay = (body: Body, key: string) => {
   if (!Number.isInteger(day)) throw new UserError('The Sparplan day must be a whole number.')
   return day
 }
+/** A colour, or null to go back to the app's own */
+function hex(body: Body) {
+  const v = body.value
+  if (v === null) return null
+  if (typeof v !== 'string' || !/^#[\da-f]{6}$/i.test(v)) throw new UserError('This is not a colour.')
+  return v.toLowerCase()
+}
 function date(body: Body, key: string, label: string, latest?: string) {
   const v = body[key]
   if (!isDate(v) || v < '1990-01-01' || v > '2100-01-01') throw new UserError(`${label} is not a valid date.`)
@@ -88,7 +95,7 @@ export const edits: Record<string, (c: Context) => string> = {
     const store = text(body, 'store', 'The store', 120)
     const category = text(body, 'category', 'The category', 30)
     if (!db.get('SELECT 1 FROM categories WHERE name = ?', category)) {
-      db.run('INSERT INTO categories VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))', category)
+      db.run('INSERT INTO categories (name, position) VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))', category)
     }
     saveStore(db, store, category, info(db, store).regular)
     return `${store} now counts as ${category}.`
@@ -176,6 +183,18 @@ export const edits: Record<string, (c: Context) => string> = {
     db.run('UPDATE stores SET category = ? WHERE category = ?', to, from)
     db.run('UPDATE categories SET name = ? WHERE name = ?', to, from)
     return `${from} is now called ${to}.`
+  },
+  'category.color': ({ db, body }) => {
+    const name = text(body, 'name', 'The category', 30), color = hex(body)
+    if (!db.run('UPDATE categories SET color = ? WHERE name = ?', color, name).changes) throw new UserError('This category no longer exists. Reload the page.')
+    return color ? `${name} has a new colour.` : `${name} has its first colour again.`
+  },
+  'look.set': ({ db, body }) => {
+    const field = body.field, color = hex(body), what = field === 'brand' ? 'Primary colour' : field === 'ground' || field === 'groundDark' ? 'Background' : null
+    if (!what) throw new UserError('This colour cannot be changed.')
+    db.run('DELETE FROM look WHERE field = ?', field as string)
+    if (color) db.run('INSERT INTO look VALUES (?, ?)', field as string, color)
+    return `${what} ${color ? 'changed' : 'reset'}.`
   },
   'category.remove': ({ db, body }) => {
     const name = text(body, 'name', 'The category', 30)

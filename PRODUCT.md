@@ -41,11 +41,13 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - Overview has three rows of charts and no more: all money together, Pace next to a pie by category, then the tiles. No calendar, no income and spending chart, no line with the total (confirmed). On phones they are under each other. "By category" turns the tiles into categories and folds the table (confirmed).
 - Every number in Portfolio and Tagesgeld that is not calculated is changed by clicking it (confirmed).
 - Branches, places and spellings of a store are one store (confirmed).
+- A menu in the side bar holds the last refresh, Refresh and Settings. Settings holds colours, light or dark, categories, the Nextcloud folder and the user's name (confirmed).
 - Login by the Traefik single sign-on, no password in the app (confirmed).
 - Prices from Yahoo Finance: chosen by default, not confirmed.
 
 ## Brand Commitments
-- No blue (the user rejected it). Yellow is the chosen main colour (confirmed).
+- No blue (the user rejected it). Yellow is the main colour until the user picks another one (confirmed).
+- The user can change the primary colour, the backgrounds and the category colours in Settings (confirmed). Text stays readable whatever is chosen.
 - Light and dark mode; follows the system until switched by hand.
 
 ## Evidence on Hand

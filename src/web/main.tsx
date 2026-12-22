@@ -1,14 +1,16 @@
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import type { Reply, State } from '../shared/types.ts'
+import type { Look, Reply, State } from '../shared/types.ts'
 import { AccountsView } from './accounts.tsx'
+import { applyLook } from './colors.ts'
 import { Confirm } from './controls.tsx'
 import { nice } from './format.ts'
 import { AppContext, type App as AppApi } from './hooks.ts'
 import type { When } from './period.tsx'
 import { PortfolioView } from './portfolio.tsx'
 import { SavingsView } from './savings.tsx'
+import { SettingsView, type Theme, type ThemeChoice } from './settings.tsx'
 import { StatementsView } from './statements.tsx'
 import { placeStore, StorePage } from './stores/page.tsx'
 import { StoresView, type StoresState } from './stores/view.tsx'
@@ -38,21 +40,56 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
 }
 
 const TABS = ['Overview', 'Accounts', 'Portfolio', 'Tagesgeld', 'Statements'] as const
-type Tab = (typeof TABS)[number]
+type Tab = (typeof TABS)[number] | 'Settings'
 interface Place { tab: Tab; store: string | null; teach: number | null }
 function placeFromUrl(): Place {
   const teach = placeTeach()
-  return { tab: teach != null ? 'Statements' : TABS.find((t) => t.toLowerCase() === location.hash.slice(1)) ?? 'Overview', store: placeStore(), teach }
+  return { tab: teach != null ? 'Statements' : ([...TABS, 'Settings'] as const).find((t) => t.toLowerCase() === location.hash.slice(1)) ?? 'Overview', store: placeStore(), teach }
 }
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
-function useTheme() {
-  const [chosen, setChosen] = useState(() => localStorage.getItem('theme'))
+const PLAIN: Look = { brand: null, ground: null, groundDark: null }
+/** The colours as last seen here, so that the page does not start in others */
+const lastLook = (): Look => { try { return { ...PLAIN, ...JSON.parse(localStorage.getItem('look') ?? '{}') } } catch { return PLAIN } }
+function useTheme(look: Look | undefined): ThemeChoice {
+  const [theme, setChosen] = useState(() => localStorage.getItem('theme') as Theme)
   const [system, setSystem] = useState(systemDark.matches)
   useEffect(() => { const f = () => setSystem(systemDark.matches); systemDark.addEventListener('change', f); return () => systemDark.removeEventListener('change', f) }, [])
-  const dark = chosen ? chosen === 'dark' : system
-  useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
-  return [dark, () => { const next = dark ? 'light' : 'dark'; localStorage.setItem('theme', next); setChosen(next) }] as const
+  const dark = theme ? theme === 'dark' : system
+  // Every answer of the server brings a new but mostly equal object.
+  const text = look && JSON.stringify(look)
+  useLayoutEffect(() => { applyLook(text ? JSON.parse(text) : lastLook(), dark); if (text) localStorage.setItem('look', text) }, [text, dark])
+  return { theme, dark, setTheme: (next) => { if (next) localStorage.setItem('theme', next); else localStorage.removeItem('theme'); setChosen(next) } }
+}
+
+/** Last refresh, Refresh and Settings, folded away in the side bar */
+function Menu({ state, refreshing, refresh }: { state: State; refreshing: boolean; refresh: () => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = (e: Event) => { if (!box.current!.contains(e.target as Node)) setOpen(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); button.current!.focus() } }
+    const gone = () => setOpen(false)
+    addEventListener('pointerdown', outside); addEventListener('focusin', outside); addEventListener('keydown', key); addEventListener('hashchange', gone)
+    return () => { removeEventListener('pointerdown', outside); removeEventListener('focusin', outside); removeEventListener('keydown', key); removeEventListener('hashchange', gone) }
+  }, [open])
+  const synced = state.synced && new Date(state.synced)
+  return (
+    <div className="menu" ref={box}>
+      <button ref={button} type="button" className="menu-button" aria-expanded={open} aria-label="Menu" onClick={() => setOpen(!open)}>
+        <span className={refreshing ? 'busy' : undefined}>{refreshing ? Turn : Sliders}</span><span className="full">{refreshing ? 'Reading…' : 'Menu'}</span><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
+      {open && (
+        <div className="menu-panel">
+          <p><b className="block">{synced ? `${nice(new Date(+synced - synced.getTimezoneOffset() * 60_000).toISOString().slice(0, 10))}, ${synced.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Not yet'}</b><span className="small soft">Last refresh</span></p>
+          {state.spending.upTo && <p><b className="block">{nice(state.spending.upTo)}</b><span className="small soft">Newest statement</span></p>}
+          <button type="button" className={refreshing ? 'btn busy' : 'btn'} disabled={refreshing} onClick={() => void refresh()}>{Turn}<span>{refreshing ? 'Reading…' : 'Refresh'}</span></button>
+          <a className="btn alt" href="#settings" onClick={() => setOpen(false)}>{Sliders}<span>Settings</span></a>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function SignIn({ done }: { done: () => void }) {
@@ -79,12 +116,12 @@ function SignIn({ done }: { done: () => void }) {
   )
 }
 
-const Sun = <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" /></svg>
-const Moon = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+const Turn = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>
+const Sliders = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.6" /><circle cx="8" cy="16" r="2.6" /></svg>
 
 function App() {
-  const [dark, switchTheme] = useTheme()
   const [state, setState] = useState<State | null>(null)
+  const look = useTheme(state?.look)
   const [signedOut, setSignedOut] = useState(false)
   const [failure, setFailure] = useState('')
   const [toast, setToast] = useState<{ text: string; undo: boolean } | null>(null)
@@ -155,11 +192,7 @@ function App() {
       <div className="app">
         <div className="rail">
           <div className="brand">Kassensturz</div>
-          <div className="sync">
-            {state.spending.upTo && <p>Statements up to {nice(state.spending.upTo)}</p>}
-            <button type="button" className="icon" onClick={switchTheme} aria-label={dark ? 'Light mode' : 'Dark mode'}>{dark ? Sun : Moon}<span>{dark ? 'Light mode' : 'Dark mode'}</span></button>
-            <button type="button" className={refreshing ? 'btn busy' : 'btn'} disabled={refreshing} onClick={() => void refresh()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg><span>{refreshing ? 'Reading…' : 'Refresh'}</span></button>
-          </div>
+          <Menu state={state} refreshing={refreshing} refresh={refresh} />
           <nav className="tabs" aria-label="Main">{TABS.map((t) => <a key={t} href={`#${t.toLowerCase()}`} aria-current={t === tab ? 'page' : undefined}>{t === 'Accounts' ? <><span className="full">Bank accounts</span><span className="brief">Accounts</span></> : t}</a>)}</nav>
         </div>
         <main>
@@ -170,7 +203,8 @@ function App() {
           {tab === 'Portfolio' && <PortfolioView />}
           {tab === 'Tagesgeld' && <SavingsView />}
           {teach != null && <TeachPage key={teach} id={teach} />}
-          {tab === 'Statements' && teach == null && <StatementsView signOut={() => void signOut()} refresh={refresh} />}
+          {tab === 'Statements' && teach == null && <StatementsView refresh={refresh} />}
+          {tab === 'Settings' && <SettingsView look={look} signOut={() => void signOut()} refresh={refresh} />}
         </main>
       </div>
       <div className="toasts" role="status">{toast && <div className="toast"><span>{toast.text}</span>{toast.undo && state.canUndo && <button type="button" className="link" onClick={() => void act('POST', '/undo')}>Undo</button>}<button type="button" className="link" onClick={() => setToast(null)}>Close</button></div>}</div>

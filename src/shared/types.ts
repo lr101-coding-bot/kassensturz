@@ -47,6 +47,8 @@ export interface Spending {
   markedOwn: string[]
   stores: Record<string, StoreInfo>
   categories: string[]
+  /** Colours the user gave to categories, as #rrggbb */
+  colors: Record<string, string>
   from: string | null
   upTo: string | null
   /** The same without Tagesgeld accounts and PayPal, whose files often cover years that no bank statement does */
@@ -218,8 +220,14 @@ export interface FileInfo {
   teachable: boolean
 }
 
+/** Colours the user chose, as #rrggbb; null keeps the app's own */
+export interface Look { brand: string | null; ground: string | null; groundDark: string | null }
+
 export interface State {
   today: string
+  /** When Refresh last went through, as an ISO time */
+  synced: string | null
+  look: Look
   demo: boolean
   canUndo: boolean
   passwordLogin: boolean

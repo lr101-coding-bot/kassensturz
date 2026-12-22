@@ -178,7 +178,8 @@ export function loadSpending(db: Db): Spending {
     const left = new Set(payments.map((p) => p.store))
     for (const store of Object.keys(stores)) if (!left.has(store)) delete stores[store]
   }
-  const categories = db.all('SELECT name FROM categories ORDER BY position').map((r) => r.name)
+  const listed = db.all('SELECT name, color FROM categories ORDER BY position'), categories = listed.map((r) => r.name as string)
+  const colors: Record<string, string> = Object.fromEntries(listed.filter((r) => r.color).map((r) => [r.name, r.color]))
   // A suggested category may have been removed or renamed by the user.
   for (const s of Object.values(stores)) if (s.category && !categories.includes(s.category)) s.category = null
   const byDate = (a: { date: string }, b: { date: string }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
@@ -190,5 +191,5 @@ export function loadSpending(db: Db): Spending {
     return { from: dates[0] ?? null, upTo: upTo && dates.length && upTo < dates.at(-1)! ? dates.at(-1)! : upTo }
   }
   const whole = range(() => true), everyday = range((a) => !savings.has(a) && a !== PAYPAL)
-  return { payments, income, transfers, markedOwn: marked, stores, categories, ...whole, everyday: everyday.from ? everyday : whole }
+  return { payments, income, transfers, markedOwn: marked, stores, categories, colors, ...whole, everyday: everyday.from ? everyday : whole }
 }

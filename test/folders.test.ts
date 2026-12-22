@@ -70,6 +70,7 @@ test('a refresh asks for several things at once, survives a dropped connection a
     const refresh = async () => (await (await app.request('http://a/api/refresh', { method: 'POST', headers: { 'x-kassensturz': '1' } })).json()) as { message: string; state: State }
     seen.drop = 1
     const first = await refresh()
+    assert.ok(Date.now() - Date.parse(first.state.synced!) < 60_000, 'the time of the refresh is kept')
     assert.match(first.message, /^28 new statements read, 28 bookings added\.$/)
     assert.ok(seen.most > 1 && seen.most <= 6, `${seen.most} at once`)
     seen.downloads = 0

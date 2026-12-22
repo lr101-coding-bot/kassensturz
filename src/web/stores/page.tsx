@@ -25,7 +25,7 @@ export function StorePage({ name, back }: { name: string; back: () => void }) {
   if (!store) return null
 
   const payments = spending.payments.filter((p) => p.store === name).reverse()
-  const end = monthIndex(range(spending).last), color = categoryColor(spending.categories.indexOf(store.category ?? ''))
+  const end = monthIndex(range(spending).last), color = categoryColor(spending, store.category)
   const months = Array.from({ length: 12 }, (_, i) => {
     const k = end - 11 + i, y = Math.floor(k / 12), m = (k % 12) + 1, key = monthKey(y, m)
     return { key, label: MONTHS[m - 1], y, cents: sum(payments.filter((p) => p.date.startsWith(key)), (p) => p.cents) }

@@ -18,6 +18,10 @@ Without such a proxy, set `APP_PASSWORD` (at least 12 characters) instead of `AU
 
 Everything is in one SQLite file, `data/kassensturz.db`. Back up that folder. It holds your bookings and, if you connect Nextcloud in the app, its app password.
 
+## Settings
+
+“Menu” in the side bar shows when the app last refreshed, and leads to Refresh and Settings. Settings holds the primary colour, the backgrounds, the categories with their colours, the Nextcloud folder and your name. Colours are kept in the database and are the same on all devices; light or dark is chosen per device. A colour that would make text hard to read is adjusted (`src/web/colors.ts`).
+
 ## Statements
 
 | File | Status |

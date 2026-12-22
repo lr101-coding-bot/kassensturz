@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import type { Spending } from '../../shared/types.ts'
+import { inBothModes } from '../colors.ts'
 import { eur, plural } from '../format.ts'
 import { useApp, useNarrow, useSize } from '../hooks.ts'
 import { storeUrl } from './page.tsx'
@@ -101,9 +103,13 @@ export function StoreTable({ period, rows, bills, grouped, open, toggle }: Props
       </table>
       {!body.length && <p className="soft pad">{wanted ? `No store called “${search.trim()}” in this period.` : 'No payments in this period.'}</p>}
       <div className="size small soft">{legend.map((v, i) => <span key={v}><i style={{ width: dot(v), height: dot(v) }} />{eur(v, 0)}{i === legend.length - 1 && larger ? ' or more' : ''}</span>)}</div>
-      <div className="key small soft">{spending.categories.map((c, i) => used.has(c) && <span key={c}><i style={{ background: categoryColor(i) }} />{c}</span>)}</div>
+      <div className="key small soft">{spending.categories.map((c) => used.has(c) && <span key={c}><i style={{ background: categoryColor(spending, c) }} />{c}</span>)}</div>
     </div>
   )
 }
 
-export const categoryColor = (index: number) => (index >= 0 && index < 7 ? `var(--c${index + 1})` : 'var(--c0)')
+export function categoryColor({ categories, colors }: Spending, name: string | null) {
+  if (name && colors[name]) return inBothModes(colors[name])
+  const index = categories.indexOf(name ?? '')
+  return index >= 0 && index < 7 ? `var(--c${index + 1})` : 'var(--c0)'
+}
