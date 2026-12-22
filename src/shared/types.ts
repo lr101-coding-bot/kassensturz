@@ -187,8 +187,6 @@ export interface Teaching {
   opening: Mark | null
   closing: Mark | null
   account: Mark | null
-  /** The statement's own date or period */
-  day: Mark | null
   /** This statement's period where the user picked it; null leaves it to what is printed */
   from: string | null
   to: string | null
@@ -205,7 +203,7 @@ export interface TeachPage { width: number; height: number; texts: { id: Mark; x
 export interface TeachFile {
   name: string
   pages: TeachPage[]
-  suggested: Pick<Teaching, 'opening' | 'closing' | 'account' | 'day' | 'known'>
+  suggested: Pick<Teaching, 'opening' | 'closing' | 'account' | 'known'>
 }
 
 export interface TeachResult {

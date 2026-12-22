@@ -6,14 +6,13 @@ import { useApp } from './hooks.ts'
 export const teachUrl = (file: number) => `#teach/${file}`
 export const placeTeach = () => { const m = location.hash.match(/^#teach\/(\d+)$/); return m ? +m[1] : null }
 
-type Single = 'day' | 'opening' | 'closing' | 'account' | 'known'
+type Single = 'opening' | 'closing' | 'account' | 'known'
 type Part = 'date' | 'name' | 'amount'
 type Spot = `${0 | 1}.${Part}` | Single
-const ORDER: Spot[] = ['0.date', '0.name', '0.amount', '1.date', '1.name', '1.amount', 'day', 'opening', 'closing', 'account', 'known']
-const STATEMENT: Single[] = ['day', 'opening', 'closing', 'account']
+const ORDER: Spot[] = ['0.date', '0.name', '0.amount', '1.date', '1.name', '1.amount', 'opening', 'closing', 'account', 'known']
+const STATEMENT: Single[] = ['opening', 'closing', 'account']
 const PROMPT: Record<Part, string> = { date: 'the booking date', name: 'the shop or person', amount: 'the amount' }
 const SINGLE: Record<Single, [string, string]> = {
-  day: ['Statement date', 'the date or period of the statement'],
   opening: ['Money before', 'the balance before the first booking'], closing: ['Money after', 'the balance after the last booking'],
   account: ['IBAN', 'your own IBAN or account number'], known: ['Recognised by', 'a text that is on every statement of this bank, such as its name'],
 }
@@ -101,7 +100,6 @@ export function TeachPage({ id }: { id: number }) {
     const money = /\d,\d{2}(?!\d)/.test(text)
     if ((part === 'amount' || part === 'opening' || part === 'closing') && !(money && text.length < 24)) return setSlip(`“${text}” is not an amount.`)
     if (part === 'date' && (money || !/^\d/.test(text) || text.length > 20)) return setSlip(`“${text}” is not a date.`)
-    if (part === 'day' && !/\d{1,2}\.\s?(?:\d{1,2}\.\s?\d{2}|\p{L}+\.?\s\d{4})/u.test(text)) return setSlip(`“${text}” is not a date with a year.`)
     if (part === 'account' && !/\d[\d ]{4,}\d/.test(text)) return setSlip(`“${text}” is not an IBAN or account number.`)
     setSlip('')
     let next = set(t, spot, mark)
@@ -167,7 +165,7 @@ export function TeachPage({ id }: { id: number }) {
         <div className="side">
           <div className="guide" role="status">
             {spot && isBooking(spot) ? <p>In the PDF, click <b>{PROMPT[spot.slice(2) as Part]}</b> of the {spot[0] === '0' ? 'first' : 'second'} booking.</p>
-              : asks ? found != null ? <p>Is <b>{texts.get(found)}</b> {SINGLE[asks][1]}? If not, click the right one in the PDF{asks === 'day' && ', or pick start and end below'}.</p> : <p>In the PDF, click <b>{SINGLE[asks][1]}</b>{asks === 'day' && ', or pick start and end below'}.</p>
+              : asks ? found != null ? <p>Is <b>{texts.get(found)}</b> {SINGLE[asks][1]}? If not, click the right one in the PDF.</p> : <p>In the PDF, click <b>{SINGLE[asks][1]}</b>.</p>
                 : result ? <p><b>{plural(result.bookings.length, 'booking')}, {result.off ? `but ${eur(Math.abs(result.off))} off.` : result.off === 0 ? 'and they add up.' : 'not checked without both balances.'}</b> {result.off ? 'See below what to look for.' : 'Compare them below with the PDF, then save.'}</p> : <p>{problem ? 'Something does not fit yet, see below.' : 'Reading…'}</p>}
             {slip && <p className="err" role="alert">{slip}</p>}
             {asks && asks !== 'known' && <p className="acts">{found != null && <button type="button" className="btn" onClick={() => { setSlip(''); advance(t, new Set(confirmed).add(asks), asks) }}>Yes, keep it</button>}<button type="button" className="btn alt" onClick={() => { setSlip(''); clear(asks) }}>Not in this PDF</button></p>}
@@ -181,9 +179,7 @@ export function TeachPage({ id }: { id: number }) {
             ))}
             <fieldset aria-label="The statement">
               <div className="top"><h3>The statement</h3></div>
-              {row('day', SINGLE.day[0], true)}
-              {complete && period.current && <div className="period">{picker('from', 'Statement from')}{picker('to', 'to')}{picked && <button type="button" className="link" onClick={() => setT({ ...t, from: null, to: null })}>Use the PDF’s dates</button>}</div>}
-              {STATEMENT.slice(1).map((s) => row(s, SINGLE[s][0], true))}{row('known', SINGLE.known[0])}
+              {STATEMENT.map((s) => row(s, SINGLE[s][0], true))}{row('known', SINGLE.known[0])}
               {result && !result.account && <p className="small hint">No account number was found. Mark the IBAN if you have more than one account at this bank, or they are mixed.</p>}
             </fieldset>
           </section>
@@ -205,6 +201,7 @@ export function TeachPage({ id }: { id: number }) {
             </section>
           )}
           {complete && <section className="panel marks">
+            <div className="period">{picker('from', 'From (optional)')}{picker('to', 'To (optional)')}{picked && <button type="button" className="link" onClick={() => setT({ ...t, from: null, to: null })}>Use the bookings’ dates</button>}</div>
             <label className="field">Bank<input value={t.bank} maxLength={40} placeholder="ING" onChange={(e) => setT({ ...t, bank: e.target.value })} /></label>
             <div><button type="button" className="btn" disabled={!good || !t.bank.trim() || saving} style={good && t.bank.trim() ? undefined : { cursor: 'default' }} onClick={() => void save()}>{saving ? 'Reading…' : 'Save and read statements'}</button></div>
           </section>}

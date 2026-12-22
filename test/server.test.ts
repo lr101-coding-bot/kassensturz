@@ -251,7 +251,7 @@ test('overlapping PDFs of one account: every booking counts once, totals and bal
   const { state } = await upload(['a.pdf', signedLayout(rows.slice(0, 5), 100000)])
   const id = state.files[0].id, open = (await send('GET', `/teach/${id}`)) as unknown as TeachFile
   const at = (t: string) => open.pages.flatMap((p) => p.texts).find((x) => x.text === t)!.id
-  const body = { bank: 'M', ...open.suggested, day: null, bookings: [{ date: at('02.01.2026'), name: at('Lastschrift ALDI SUED'), amount: at('-30,00') }, { date: at('03.01.2026'), name: at('Gehalt/Rente Beispiel GmbH'), amount: at('2.450,00') }], from: '2026-01-01', to: '2026-01-25' }
+  const body = { bank: 'M', ...open.suggested, bookings: [{ date: at('02.01.2026'), name: at('Lastschrift ALDI SUED'), amount: at('-30,00') }, { date: at('03.01.2026'), name: at('Gehalt/Rente Beispiel GmbH'), amount: at('2.450,00') }], from: '2026-01-01', to: '2026-01-25' }
   const a = (await send('POST', `/teach/${id}`, body)).state
   assert.deepEqual([a.files[0].from, a.files[0].to], ['2026-01-01', '2026-01-25'])
   // 10 to 28 January again, so three bookings are in both files.

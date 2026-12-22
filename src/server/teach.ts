@@ -53,7 +53,7 @@ function teaching(body: Body, count: number): Teaching {
   if (rows.length !== 2 || rows.some((r) => !r || typeof r !== 'object')) throw new UserError('Mark two bookings.')
   return {
     bank, bookings: rows.map((r: Body) => ({ date: mark(r.date), name: mark(r.name), amount: mark(r.amount), out: typeof r.out === 'boolean' ? r.out : null })),
-    opening: mark(body.opening), closing: mark(body.closing), account: mark(body.account), day: mark(body.day), from: day(body.from), to: day(body.to), known: mark(body.known),
+    opening: mark(body.opening), closing: mark(body.closing), account: mark(body.account), from: day(body.from), to: day(body.to), known: mark(body.known),
     skip: (Array.isArray(body.skip) ? body.skip.slice(0, 50) : []).map(mark).filter((m) => m != null), nameAlone: typeof body.nameAlone === 'boolean' ? body.nameAlone : null,
   }
 }
@@ -61,7 +61,7 @@ function teaching(body: Body, count: number): Teaching {
 export async function tryTeach(pdf: Pdf, body: Body, today: string): Promise<TeachResult> {
   const { chunks } = await open(pdf)
   const t = teaching(body, chunks.length)
-  return asked(() => tryOut(chunks, learn(chunks, t, today), today, t.bookings.map((b) => b.amount), t))
+  return asked(() => tryOut(chunks, learn(chunks, t, today, pdf.name), today, t.bookings.map((b) => b.amount), t, pdf.name))
 }
 
 /** The finished layout, or the reason why it cannot be used yet */
@@ -70,8 +70,8 @@ export async function learnFrom(pdf: Pdf, body: Body, today: string): Promise<{ 
   const t = teaching(body, chunks.length)
   if (!t.bank) throw new UserError('Enter the bank’s name.')
   return asked(() => {
-    const format = learn(chunks, t, today)
-    const { off, from, to } = tryOut(chunks, format, today, [], t)
+    const format = learn(chunks, t, today, pdf.name)
+    const { off, from, to } = tryOut(chunks, format, today, [], t, pdf.name)
     if (off) throw new UserError('The bookings do not add up to the closing balance yet.')
     return { format, from, to }
   })

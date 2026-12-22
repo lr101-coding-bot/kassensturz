@@ -10,8 +10,9 @@ import { StatementError, toCents, type Entry, type Statement, type StatementFile
 
 export interface Chunk { page: number; x: number; y: number; width: number; size: number; text: string }
 
-/** Where a single value is found: next to (or below) a label that is the same in every statement. */
-interface Spot { label: string; where: 'line' | 'above'; pick: 'first' | 'last' }
+/** Where a single value is found: next to (or below) a label that is the same in every statement, or without one at a fixed place. */
+type Spot = { label: string; where: 'line' | 'above'; pick: 'first' | 'last' } | { where: 'place'; lastPage: boolean; x: number; right: number; y: number }
+type Labelled = Exclude<Spot, { where: 'place' }>
 interface AmountColumn { side: 'left' | 'right'; at: number; sign?: 1 | -1 }
 
 export interface Format {
@@ -38,8 +39,6 @@ export interface Format {
   /** Credit cards print what is owed as a positive balance. */
   flipBalance: boolean
   account: Spot | null
-  /** The statement's date or period; formats taught before this existed have none */
-  day?: Spot | null
   /** Statements always cover a calendar month, whatever date they carry */
   wholeMonth?: boolean
   skip: string[]
@@ -53,7 +52,6 @@ const IS_DATE = new RegExp(`^${DATE}$`, 'i'), IS_AMOUNT = new RegExp(`^${AMOUNT}
 const LEADING_DATE = new RegExp(`^${DATE}(?=\\s)`, 'i'), TRAILING_AMOUNT = new RegExp(`(?<=\\s)${AMOUNT}$`)
 const FULL_DATE = /\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2}(?!\d|[.,]\d))/g
 const NAMED_DATE = new RegExp(`\\b\\d{1,2}\\.\\s?${MONTH}\\s\\d{4}\\b`, 'gi')
-const HAS_DATE = new RegExp(`${FULL_DATE.source}|${NAMED_DATE.source}`, 'i')
 const IBAN = /\b[A-Z]{2}\d{2}(?:\s?\d{4}){4}\s?\d{2}\b/
 const ACCOUNT_NUMBER = /\d[\d ]{4,}\d/
 
@@ -139,7 +137,7 @@ const fullDates = (text: string) => [...text.matchAll(FULL_DATE), ...text.matchA
 /* --- single values: balances and account number --- */
 
 /** The words that belong to a value: what stands before it on its line, otherwise just above it. */
-function labelOf(chunks: Chunk[], c: Chunk, value: RegExp): Omit<Spot, 'pick'> | null {
+function labelOf(chunks: Chunk[], c: Chunk, value: RegExp): Omit<Labelled, 'pick'> | null {
   const line = chunks.filter((o) => sameLine(o, c)).sort((a, b) => a.x - b.x)
   const words: string[] = [c.text.replace(value, ' ')]
   for (let i = line.indexOf(c) - 1; i >= 0 && !isAmount(line[i].text); i--) words.unshift(line[i].text)
@@ -150,18 +148,23 @@ function labelOf(chunks: Chunk[], c: Chunk, value: RegExp): Omit<Spot, 'pick'> |
 }
 
 function find(chunks: Chunk[], spot: Spot, value: RegExp): Chunk | null {
-  const found = chunks.filter((c) => value.test(c.text) && (spot.where === 'line' ? labelOf(chunks, c, value)?.label === spot.label && labelOf(chunks, c, value)?.where === 'line' : labelOf(chunks, c, value)?.label === spot.label))
+  if (spot.where === 'place') {
+    const page = spot.lastPage ? (chunks.at(-1)?.page ?? 0) : 0
+    return chunks.find((c) => c.page === page && value.test(c.text) && Math.abs(c.y - spot.y) <= 6 && (Math.abs(c.x - spot.x) <= 6 || Math.abs(right(c) - spot.right) <= 6)) ?? null
+  }
+  const found = chunks.filter((c) => {
+    const by = value.test(c.text) ? labelOf(chunks, c, value) : null
+    return by?.label === spot.label && by.where === spot.where
+  })
   return (spot.pick === 'first' ? found[0] : found.at(-1)) ?? null
 }
 
-function spotOf(chunks: Chunk[], c: Chunk, value: RegExp, prefer: 'first' | 'last', what: string): Spot {
+function spotOf(chunks: Chunk[], c: Chunk, value: RegExp, prefer: 'first' | 'last'): Spot {
   const by = labelOf(chunks, c, value)
-  if (!by) throw new StatementError(`There is no text beside or above the ${what}, so it could not be found again in the next statement. Mark it where it has a label.`)
-  for (const pick of [prefer, prefer === 'first' ? 'last' : 'first'] as const) {
-    const again = find(chunks, { ...by, pick }, value)
-    if (again && again.text === c.text) return { ...by, pick }
+  if (by) for (const pick of [prefer, prefer === 'first' ? 'last' : 'first'] as const) {
+    if (find(chunks, { ...by, pick }, value)?.text === c.text) return { ...by, pick }
   }
-  throw new StatementError(`“${by.label}” stands beside several different amounts, so the ${what} cannot be told apart. Mark it in another place.`)
+  return { where: 'place', lastPage: c.page > 0, x: c.x, right: right(c), y: c.y }
 }
 
 /* --- bookings --- */
@@ -227,7 +230,7 @@ function bookings(chunks: Chunk[], f: Format, stops: Chunk[], reference: string 
     if (stops.some((stop) => sameLine(stop, s.amount)) || BALANCE_LINE.test(first) || f.skip.includes(first)) { dropped.add(s.amount); return }
 
     const date = toDate(s.date.text, reference)
-    if (!date) throw new StatementError(`The date “${s.date.text}” on page ${s.page + 1} could not be read${/\d{4}/.test(s.date.text) ? '' : ': it has no year, and the statement names no full date'}.`)
+    if (!date) throw new StatementError(`The date “${s.date.text}” on page ${s.page + 1} could not be read${/\d{4}/.test(s.date.text) ? '' : ': no year is printed anywhere. Pick when the statement ends'}.`)
     const before = block.filter((c) => Math.abs(c.y - s.top) <= 3 && c.x > s.date.x && c.x < f.text.left - 3 && !IS_DATE.test(c.text))
     const at = Math.min(f.nameLine, Math.max(0, text.length - 1))
     let [kind, name] = splitKind(text[at] ?? ''), rest = text.slice(at + 1)
@@ -248,18 +251,47 @@ function bookings(chunks: Chunk[], f: Format, stops: Chunk[], reference: string 
 
 interface Reading { statement: Statement; found: Found[]; missed: Chunk[]; opening: number | null; closing: number | null; spots: Chunk[]; off: number | null }
 
-function apply(chunks: Chunk[], f: Format, today: string): Reading {
+/** What else may tell the year when bookings carry only day and month */
+interface Hint { name?: string; to?: string | null }
+
+/**
+ * The day bookings without a year are counted back from. `exact` is false when only the year is certain, so that
+ * December before January is then told by the bookings themselves.
+ */
+function dated(texts: string[], today: string): { day: string; exact: boolean } | null {
+  const cap = (d: string) => (d < today ? d : today)
+  const month = (y: number, m: number) => cap(iso(y, m, daysIn(y, m)))
+  const found = texts.flatMap((t) => {
+    const named = fold(t).match(/\b(jan|feb|mae|mrz|apr|mai|jun|jul|aug|sep|okt|nov|dez)[a-z]*\.?\s(20\d{2})\b/)
+    return named ? [month(+named[2], MONTHS.indexOf(named[1] === 'mrz' ? 'mae' : named[1]) + 1)] : []
+  }).sort().at(-1)
+  if (found) return { day: found, exact: true }
+  const year = texts.flatMap((t) => [...t.matchAll(/(?<![\d.,])(20\d{2})(?![\d,])/g)].map((m) => m[1])).filter((y) => y <= today.slice(0, 4)).sort().at(-1)
+  return year ? { day: cap(`${year}-12-31`), exact: false } : null
+}
+
+function apply(chunks: Chunk[], f: Format, today: string, hint: Hint = {}): Reading {
   const opening = f.opening && find(chunks, f.opening, IS_AMOUNT), closing = f.closing && find(chunks, f.closing, IS_AMOUNT)
   if ((f.opening && !opening) || (f.closing && !closing)) throw new StatementError(`The ${opening ? 'closing' : 'opening'} balance was not found. The layout of this statement seems to be different.`)
   const near = (c: Chunk | null) => (c ? chunks.filter((o) => sameLine(o, c) || (o.page === c.page && o.y > c.y && o.y - c.y < 30 && o.x < right(c) + 8 && right(o) > c.x - 8)).flatMap((o) => fullDates(o.text)) : []).filter((d) => d <= today)
   const past = (list: Chunk[]) => list.flatMap((c) => fullDates(c.text)).filter((d) => d <= today).sort().at(-1) ?? null
   const firstRow = chunks.filter((c) => isAmount(c.text) && c !== opening && c !== closing && inColumn(c, f.amounts) && c.page === 0).sort(order)[0]
-  const printed = past(chunks.filter((c) => c.page === 0 && (!firstRow || c.y > firstRow.y + 3)))
-  const day = f.day ? find(chunks, f.day, HAS_DATE) : null
-  const marked = day && (fullDates(day.text).sort().at(-1) ?? null)
-  const reference = marked ?? near(closing).sort().at(-1) ?? printed ?? past(chunks)
+  const head = chunks.filter((c) => c.page === 0 && (!firstRow || c.y > firstRow.y + 3)), texts = head.map((c) => c.text)
+  const printed = past(head), certain = near(closing).sort().at(-1) ?? printed ?? hint.to ?? null
+  // From the head, then the file's name, then a date in some booking's text, which only tells the year.
+  const other = past(chunks)
+  const reference = certain ? { day: certain, exact: true } : dated(texts, today) ?? dated([hint.name?.replace(/_/g, ' ').replace(/(20\d{2})[ .-]?(0[1-9]|1[0-2])(?!\d)/, '$1') ?? ''], today) ?? (other ? dated([other.slice(0, 4)], today) : null)
   const stops = [opening, closing].filter((c) => c != null)
-  const { found, missed } = bookings(chunks, f, stops, reference)
+  const { found, missed } = bookings(chunks, f, stops, reference?.day ?? null)
+  if (reference && !reference.exact) {
+    // January and December in one statement: December was the year before.
+    const months = found.map((b) => b.entry.date.slice(5, 7)).sort()
+    if (months[0] <= '03' && months.at(-1)! >= '10') for (const { entry } of found) if (entry.date.slice(5, 7) >= '10') {
+      const before = `${+found.map((b) => b.entry.date).filter((d) => d.slice(5, 7) <= '03').sort().at(-1)!.slice(0, 4) - 1}${entry.date.slice(4)}`
+      if (entry.purchasedOn === entry.date) entry.purchasedOn = before
+      entry.date = before
+    }
+  }
   if (!found.length) throw new StatementError('No bookings were found where this layout has them.')
   const balance = (c: Chunk | null) => (c ? sizeOf(c.text) * (signOf(c.text) || 1) * (f.flipBalance ? -1 : 1) : null)
   const from = balance(opening), to = balance(closing)
@@ -268,15 +300,14 @@ function apply(chunks: Chunk[], f: Format, today: string): Reading {
 
   const account = f.account && (find(chunks, f.account, IBAN) ?? find(chunks, f.account, ACCOUNT_NUMBER))
   const number = (account?.text.match(IBAN) ?? account?.text.match(ACCOUNT_NUMBER) ?? ownIban(chunks)?.text.match(IBAN))?.[0].replaceAll(' ', '') ?? ''
-  const last = days.at(-1)!, period = day ? fullDates(day.text).sort() : []
+  const last = days.at(-1)!
   const oneMonth = f.wholeMonth && days[0].slice(0, 7) === last.slice(0, 7)
-  const start = oneMonth ? `${last.slice(0, 7)}-01` : period.length > 1 ? period[0] : near(opening).sort()[0]
-  // Statements are often dated a few days into the next month, whose bookings they do not have yet.
+  const start = oneMonth ? `${last.slice(0, 7)}-01` : near(opening).sort()[0]
   const monthEnd = iso(+last.slice(0, 4), +last.slice(5, 7), daysIn(+last.slice(0, 4), +last.slice(5, 7)))
   // A date in the head is the statement's own when it is in the month of the last booking.
-  const end = oneMonth ? monthEnd : (marked && (marked < monthEnd ? marked : monthEnd)) ?? near(closing).sort().at(-1) ?? (printed?.slice(0, 7) === last.slice(0, 7) ? printed : null)
+  const end = oneMonth ? monthEnd : near(closing).sort().at(-1) ?? (printed?.slice(0, 7) === last.slice(0, 7) ? printed : null)
   return {
-    found, missed, opening: from, closing: to, spots: [opening, closing, account ?? null, day].filter((c) => c != null), off: from != null && to != null ? to - from - sum : null,
+    found, missed, opening: from, closing: to, spots: [opening, closing, account ?? null].filter((c) => c != null), off: from != null && to != null ? to - from - sum : null,
     statement: {
       bank: f.bank, iban: number, holder: '', from: start && start < days[0] ? start : days[0], to: end && end > last ? end : last,
       checked: from != null && to != null, closingCents: to, entries,
@@ -301,7 +332,7 @@ export function readTaught(file: StatementFile, formats: Format[], today: string
   for (const f of formats) {
     if (!texts.has(f.known)) continue
     try {
-      const { statement, off } = apply(chunks, f, today)
+      const { statement, off } = apply(chunks, f, today, { name: file.name })
       if (off) throw new StatementError(offBy(off))
       return { ...statement, format: f }
     } catch (e) {
@@ -317,18 +348,13 @@ const offBy = (off: number) => `Does not add up: opening balance plus bookings d
 /* --- teaching --- */
 
 /** What can be guessed before anything is marked, for the user to confirm or change */
-export function suggest(chunks: Chunk[]): Pick<Teaching, 'opening' | 'closing' | 'account' | 'day' | 'known'> {
+export function suggest(chunks: Chunk[]): Pick<Teaching, 'opening' | 'closing' | 'account' | 'known'> {
   const mark = (c: Chunk | null | undefined): Mark | null => (c ? chunks.indexOf(c) : null)
   const balances = chunks.filter((c) => isAmount(c.text)).map((c) => ({ c, by: labelOf(chunks, c, IS_AMOUNT)?.label ?? '' })).filter((b) => /saldo|kontostand|guthaben/.test(b.by) && !/verfueg|zwischen/.test(b.by))
   const opening = balances.find((b) => /alt|anfang|vortrag|letzt|beginn/.test(b.by)) ?? (balances.length > 1 ? balances[0] : undefined)
   const closing = balances.findLast((b) => /neu|end|aktuell|schluss/.test(b.by) && b !== opening) ?? balances.findLast((b) => b !== opening)
   const bank = ends(chunks).filter((c) => /bank|sparkasse|\bing\b/i.test(c.text) && c.text.length < 60 && label(c.text).length > 2).sort((a, b) => a.page - b.page || b.y - a.y)[0]
-  const first = chunks.filter((c) => c.page === 0 && IS_DATE.test(c.text)).sort(order).find((d) => chunks.some((c) => sameLine(c, d) && isAmount(c.text)))
-  const head = chunks.filter((c) => c.page === 0 && HAS_DATE.test(c.text) && (!first || c.y > first.y + 3))
-  const day = [...head.filter((c) => /datum|kontoauszug|zeitraum|erstellt|\bvom\b|\bbis\b/.test(labelOf(chunks, c, HAS_DATE)?.label ?? '')), closing?.c].find((c) => {
-    try { return c && HAS_DATE.test(c.text) && spotOf(chunks, c, HAS_DATE, 'first', 'date') } catch { return false }
-  })
-  return { day: mark(day), opening: mark(opening?.c), closing: mark(closing?.c), account: mark(ownIban(chunks)), known: mark(bank) }
+  return { opening: mark(opening?.c), closing: mark(closing?.c), account: mark(ownIban(chunks)), known: mark(bank) }
 }
 
 const german = (d: string) => d.split('-').reverse().join('.')
@@ -342,7 +368,8 @@ export function periodOf(s: Pick<Statement, 'from' | 'to' | 'entries'>, picked: 
 }
 
 type Sign = 1 | -1
-export function learn(chunks: Chunk[], t: Teaching, today: string): Format {
+export function learn(chunks: Chunk[], t: Teaching, today: string, name = ''): Format {
+  const hint = { name, to: t.to }
   const at = (m: Mark | null | undefined) => (m == null ? null : (chunks[m] ?? null))
   const rows = t.bookings.map((b, i) => {
     const date = at(b.date), name = at(b.name), amount = at(b.amount), which = i ? 'second' : 'first'
@@ -398,18 +425,13 @@ export function learn(chunks: Chunk[], t: Teaching, today: string): Format {
     const c = at(t[key])
     if (!c) continue
     if (!isAmount(c.text)) throw new StatementError(`“${c.text}” is not an amount. Mark the ${what}.`)
-    format[key] = spotOf(chunks, c, IS_AMOUNT, prefer, what)
+    format[key] = spotOf(chunks, c, IS_AMOUNT, prefer)
   }
   const account = at(t.account)
   if (account && account !== ownIban(chunks)) {
     const value = [IBAN, ACCOUNT_NUMBER].find((v) => v.test(account.text))
     if (!value) throw new StatementError(`“${account.text}” is not an account number or IBAN.`)
-    format.account = spotOf(chunks, account, value, 'first', 'account number')
-  }
-  const day = at(t.day)
-  if (day) {
-    if (!fullDates(day.text).length) throw new StatementError(`“${day.text}” is not a date with day, month and year.`)
-    format.day = spotOf(chunks, day, HAS_DATE, 'first', 'date')
+    format.account = spotOf(chunks, account, value, 'first')
   }
   format.skip = t.skip.map((m) => at(m)).filter((c) => c != null).map((c) => label(chunks.filter((o) => sameLine(o, c) && o.x >= textLeft - 3 && (format.text.right == null || o.x < format.text.right)).sort(order).map((o) => o.text).join(' ')))
   if (format.skip.includes('')) throw new StatementError('This line has no text to recognise it by, so it cannot be left out.')
@@ -419,10 +441,10 @@ export function learn(chunks: Chunk[], t: Teaching, today: string): Format {
   const others = ([[-1, 1], [1, -1], [-1, -1], [1, 1]] as Sign[][]).map((w) => as(w))
   // Turning everything round, balances too, adds up as well. So what the user chose goes first, otherwise what is printed.
   const tries = rows.some((x) => x.chosen) ? [as(guess), as(guess, true), ...others] : [as(guess), ...others, as(guess, true)]
-  const fits = tries.find((x) => x && apply(chunks, { ...format, ...x }, today).off === 0)
+  const fits = tries.find((x) => x && apply(chunks, { ...format, ...x }, today, hint).off === 0)
   if (fits) Object.assign(format, fits)
   else if (!amountRule(guess)) throw new StatementError('One booking is money out and one is money in, but their amounts look alike. Check “Money out” and “Money in”.')
-  const reading = apply(chunks, format, today)
+  const reading = apply(chunks, format, today, hint)
   const { from, to } = periodOf(reading.statement, t, today)
   const [y, m] = to.split('-').map(Number)
   if ((t.from || t.to) && from === iso(y, m, 1) && to === iso(y, m, daysIn(y, m))) format.wholeMonth = true
@@ -442,8 +464,8 @@ export function learn(chunks: Chunk[], t: Teaching, today: string): Format {
 }
 
 /** How the file reads with this format, for the user to check before saving */
-export function tryOut(chunks: Chunk[], format: Format, today: string, marked: (Mark | null)[] = [], picked: { from: string | null; to: string | null } = { from: null, to: null }): TeachResult {
-  const { statement: s, found, missed, opening, closing, spots, off } = apply(chunks, format, today)
+export function tryOut(chunks: Chunk[], format: Format, today: string, marked: (Mark | null)[] = [], picked: { from: string | null; to: string | null } = { from: null, to: null }, name = ''): TeachResult {
+  const { statement: s, found, missed, opening, closing, spots, off } = apply(chunks, format, today, { name, to: picked.to })
   const mark = (c: Chunk) => chunks.indexOf(c)
   return {
     bookings: found.map((b) => ({ date: b.entry.date, name: b.entry.name || b.entry.text, kind: b.entry.kind, cents: b.entry.cents, at: { date: mark(b.date), amount: mark(b.amount), text: [...b.before, ...b.lines.flat()].map(mark) } })),

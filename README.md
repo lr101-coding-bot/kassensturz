@@ -29,7 +29,7 @@ Everything is in one SQLite file, `data/kassensturz.db`. Back up that folder. It
 
 If a file has balances, opening balance plus all bookings must give the closing balance, or nothing from it is used. Files of one account (same IBAN) may overlap: each booking counts once, and the Files list says how many are also in another file. Where one statement ends and the next begins on the same day, both count.
 
-**Teach a PDF:** a PDF of unknown layout gets a “Teach this format” button under Statements. Mark date, name and amount of two bookings, confirm or mark the statement date, both balances and the IBAN, check the result, save. Which way the money went follows from the balances. The app stores the rule (`src/parsers/taught.ts`) and reads all PDFs of that layout with it, including those that failed before. A PDF that cannot be read is kept in the database until it can, so that it can be taught; scans cannot.
+**Teach a PDF:** a PDF of unknown layout gets a “Teach this format” button under Statements. Mark date, name and amount of two bookings, confirm or mark both balances and the IBAN, check the result, save. Which way the money went follows from the balances. The app stores the rule (`src/parsers/taught.ts`) and reads all PDFs of that layout with it, including those that failed before. A PDF that cannot be read is kept in the database until it can, so that it can be taught; scans cannot.
 
 **Add a bank in code:** write a `StatementParser` (`src/parsers/types.ts`), list it in `src/parsers/index.ts` before the general one, and add a test like those in `test/parsers.test.ts`. For CSV or Excel it is usually enough to add a column title in `src/parsers/table.ts`.
 

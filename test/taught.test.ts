@@ -85,14 +85,33 @@ test('directions are found in any order of marking, with a minus or without', as
   assert.deepEqual(brief(await readStatement('x.pdf', pdf, [learn(all, t, TODAY)], TODAY)), expected(JAN))
 })
 
-test('the statement date is marked too: it gives the year and how far the statement goes', async () => {
-  const rows: Sample[] = [['30.12', 'Basislastschrift', 'Stadtwerke Musterstadt', ['Strom'], -6400], ...JAN]
-  const pdf = typewriterLayout(rows, -5000, 'erstellt am 03.02.2026'), all = await chunks(pdf)
-  const t = teach(all, 'B', [['30.12.', 'Stadtwerke Musterstadt', '64,00 S', true], ['02.01.', 'ALDI SUED', '30,50 S', true]])
-  assert.match(all[t.day!].text, /03\.02\.2026/, 'suggested')
-  const s = await readStatement('x.pdf', pdf, [learn(all, t, TODAY)], TODAY)
-  assert.deepEqual([s.from, s.to, s.entries[0].date], ['2025-12-30', '2026-01-31', '2025-12-30'])
-  assert.throws(() => learn(all, { ...t, day: t.bookings[0].amount }, TODAY), /not a date/)
+test('bookings without a year: the head, the file name or the bookings tell it, and nothing has to be marked', async () => {
+  // Without the invoice date in the purpose, which would give the year away
+  const rows: Sample[] = [['30.12', 'Basislastschrift', 'Stadtwerke Musterstadt', ['Strom'], -6400], ...JAN.map(([d, k, n, , c]): Sample => [d, k, n, ['x'], c])]
+  const read = async (head: string, file: string, to: string | null = null, today = '2026-12-22') => {
+    const pdf = typewriterLayout(rows, 5000, head, false), all = await chunks(pdf)
+    const t = { ...teach(all, 'B', [['30.12.', 'Stadtwerke Musterstadt', '64,00 S', true], ['02.01.', 'ALDI SUED', '30,50 S', true]]), to }
+    const r = tryOut(all, learn(all, t, today, file), today, [], t, file)
+    return [r.off, r.bookings[0].date, r.bookings[1].date, r.bookings.at(-1)!.date]
+  }
+  const right = [0, '2025-12-30', '2026-01-02', '2026-01-15']
+  assert.deepEqual(await read('Kontoauszug Januar 2026', 'x.pdf'), right)
+  assert.deepEqual(await read('Kontoauszug Nr. 1/2026', 'x.pdf'), right)
+  assert.deepEqual(await read('Kontoauszug', 'Auszug_2026_01.pdf'), right)
+  assert.deepEqual(await read('Kontoauszug', 'x.pdf', '2026-01-31'), right)
+  await assert.rejects(read('Kontoauszug', 'x.pdf'), /no year is printed anywhere/)
+})
+
+test('balances and IBAN without any text beside them are found again by their place', async () => {
+  const page = (month: string, a: string, b: string, c: string): Uint8Array => makePdf([[
+    { x: 50, y: 800, text: 'Stille Bank' }, { x: 530, y: 800, text: a, right: true }, { x: 530, y: 700, text: c, right: true }, { x: 300, y: 740, text: 'DE12500105175400000001' },
+    ...['03', '04'].flatMap((d, i) => [{ x: 50, y: 600 - i * 40, text: `${d}.${month}.2026` }, { x: 130, y: 600 - i * 40, text: i ? 'LIDL' : 'ALDI' }, { x: 500, y: 600 - i * 40, text: b, right: true }]),
+  ]])
+  const pdf = page('01', '100,00', '-10,00', '80,00'), all = await chunks(pdf)
+  const mark = (t: string) => all.findIndex((c) => c.text === t)
+  const t = teach(all, 'Stille Bank', [['03.01.2026', 'ALDI', '-10,00', true], ['04.01.2026', 'LIDL', '-10,00#1', true]], { opening: mark('100,00'), closing: mark('80,00'), account: mark('DE12500105175400000001'), known: 0 })
+  const s = await readStatement('feb.pdf', page('02', '1.080,00', '-25,00', '1.030,00'), [learn(all, t, TODAY)], TODAY)
+  assert.deepEqual([s.checked, s.closingCents, s.iban, s.entries.length], [true, 103000, 'DE12500105175400000001', 2])
 })
 
 test('a picked period must hold all bookings; a whole month is remembered for the next statements', async () => {

@@ -53,11 +53,11 @@ export function signedLayout(rows: Sample[], opening: number, { month = '01', cl
 }
 
 /** Typewriter font, no year, S and H, every line one text */
-export function typewriterLayout(rows: Sample[], opening: number, made = 'erstellt am 31.01.2026') {
+export function typewriterLayout(rows: Sample[], opening: number, made = 'Kontoauszug Nr. 1/2026   erstellt am 31.01.2026', dated = true) {
   const line = (a: string, b: string, cents: number) => `${a.padEnd(14)}${b.padEnd(44)}${euro(cents).padStart(12)} ${cents < 0 ? 'S' : 'H'}`
-  const texts = ['Beispiel-Bank Suedwest eG', '', `Kontoauszug Nr. 1/2026   ${made}`, 'Kontonummer: 1234567', '', 'Bu-Tag Wert   Vorgang', line('', 'alter Kontostand vom 31.12.2025', opening)]
+  const texts = ['Beispiel-Bank Suedwest eG', '', made, 'Kontonummer: 1234567', '', 'Bu-Tag Wert   Vorgang', line('', `alter Kontostand${dated ? ' vom 31.12.2025' : ''}`, opening)]
   for (const [date, kind, name, purpose, cents] of rows) texts.push(line(`${date}. ${date}.`, kind, cents), ...[name, ...purpose].map((t) => ' '.repeat(14) + t))
-  texts.push(line('', 'neuer Kontostand vom 31.01.2026', opening + rows.reduce((s, r) => s + r[4], 0)))
+  texts.push(line('', `neuer Kontostand${dated ? ' vom 31.01.2026' : ''}`, opening + rows.reduce((s, r) => s + r[4], 0)))
   return makePdf([texts.flatMap((text, i) => (text ? [{ x: 40, y: 790 - i * 12, text, mono: true }] : []))])
 }
 

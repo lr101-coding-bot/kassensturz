@@ -293,7 +293,7 @@ a.btn { text-decoration: none }
 .spot span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
 .spot span.none { font-weight: 400; color: var(--soft) }
 .spot > .link { font-weight: 400; font-size: 13px; color: var(--soft) }
-.period { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 6px 12px }
+.period { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px }
 .period .link { justify-self: start; font-size: 13px }
 .verdict { font-size: 17px; font-weight: 700 }
 .verdict.bad { color: var(--bad) }
