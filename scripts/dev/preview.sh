@@ -60,7 +60,9 @@ case $action in
     exit 0 ;;
   restart)
     [[ -d $state ]] || die "there is no preview called $slug"
-    stop_launcher ;;
+    stop_launcher
+    # A launcher that was killed could not remove its route.
+    rm -f -- "$route" "$owner" ;;
   start)
     [[ ! -e $state ]] || die "the slug $slug was used before; choose another or use restart" ;;
 esac
