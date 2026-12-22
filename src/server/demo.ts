@@ -79,7 +79,7 @@ export function seedDemo(db: Db, today: string) {
 export function clearDemo(db: Db) {
   db.transaction(() => {
     db.run(`DELETE FROM files WHERE source = 'demo'`)
-    for (const t of ['etfs', 'phases', 'moves', 'savings_plans', 'aliases', 'own_accounts', 'stores', 'routes', 'savings_accounts', 'uncounted_accounts', 'depot']) db.run(`DELETE FROM ${t}`)
+    for (const t of ['etfs', 'phases', 'moves', 'savings_plans', 'aliases', 'own_accounts', 'stores', 'routes', 'savings_accounts', 'uncounted_accounts', 'balances', 'depot']) db.run(`DELETE FROM ${t}`)
     const names: string[] = JSON.parse(db.setting('names') ?? '[]')
     db.set('names', JSON.stringify(names.filter((n) => n !== 'Erika Muster')))
     db.set('demo', '0')

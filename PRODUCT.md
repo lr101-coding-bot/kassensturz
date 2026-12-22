@@ -26,6 +26,7 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - Tagesgeld: interest rate, Sparplan and deposits; balance calculated from the rate. The bank can be switched every few months, keeping history. Several accounts run at the same time (confirmed).
 - Manual one-off corrections for portfolio and Tagesgeld, for today or a day in the past. Lines read from statements can be changed or left out (confirmed).
 - Money received from other people counts as income (confirmed).
+- PayPal is an account with its own balance. Its payments replace the bank's “PayPal” bookings, which become transfers (confirmed).
 - Transfers between own accounts are neither spending nor income.
 - ETF Sparplan: estimate fractional shares at the day price, mark as estimated, replace when an ING statement arrives (confirmed).
 - Cash withdrawals count as spending under a store called Cash; ATM fees are listed separately as bank fees (confirmed).
@@ -33,7 +34,8 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - Overview: key figures first, then all money together as a stacked chart (bank accounts, Tagesgeld, portfolio), then spending (confirmed).
 - A store opens its own page; only categories and regular bills unfold in the table (confirmed).
 - Overview, below Pace and Calendar: a pie by category (confirmed) next to income and spending (chosen by default, not confirmed).
-- One period filter (Month, Year, All; Year by default) for Overview, Portfolio and Tagesgeld together. It sits below the numbers that are always as of now, and above everything it changes (confirmed).
+- Bank accounts is the second page: all accounts in one chart, then the current balance of each, which can be changed (confirmed).
+- One period filter (Month, Year, All; Year by default) for Overview, Bank accounts, Portfolio and Tagesgeld together. It sits below the numbers that are always as of now, and above everything it changes (confirmed).
 - Grouping and search are small and sit beside what they change (confirmed).
 - Spending dashboard: Pace, tiles and calendar under each other on phones, tiled on desktop. "By category" turns the tiles into categories and folds the table (confirmed).
 - Every number in Portfolio and Tagesgeld that is not calculated is changed by clicking it (confirmed).

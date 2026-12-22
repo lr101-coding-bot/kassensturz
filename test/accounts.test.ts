@@ -207,7 +207,7 @@ test('the update gives older accounts at other banks a track of their own', () =
   try {
     const old = new Db(path)
     // Back to the tables of the released version
-    old.sql.exec(`DROP TABLE line_edits; DROP TABLE phases; DROP TABLE moves; DROP TABLE savings_plans; DROP TABLE savings_accounts;
+    old.sql.exec(`DROP TABLE balances; DROP TABLE line_edits; DROP TABLE phases; DROP TABLE moves; DROP TABLE savings_plans; DROP TABLE savings_accounts;
       CREATE TABLE phases (id INTEGER PRIMARY KEY, bank TEXT NOT NULL, rate REAL NOT NULL, from_date TEXT NOT NULL UNIQUE, until_date TEXT);
       CREATE TABLE moves (id INTEGER PRIMARY KEY, date TEXT NOT NULL, kind TEXT NOT NULL, cents INTEGER NOT NULL, note TEXT NOT NULL);
       CREATE TABLE savings_plans (from_date TEXT PRIMARY KEY, cents INTEGER NOT NULL, day INTEGER NOT NULL);

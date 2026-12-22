@@ -10,7 +10,10 @@ function decode(bytes: Uint8Array) {
 }
 
 export function readCsv(bytes: Uint8Array): string[][] {
-  const text = decode(bytes).replace(/^\uFEFF/, '')
+  return split(decode(bytes).replace(/^\uFEFF/, ''))
+}
+
+function split(text: string): string[][] {
   const count = (c: string) => text.split(c).length
   const separator = [';', '\t', ','].sort((a, b) => (b === ',' ? 0 : count(b)) - (a === ',' ? 0 : count(a)))[0]
   const sep = count(separator) > 1 ? separator : ','
@@ -28,6 +31,8 @@ export function readCsv(bytes: Uint8Array): string[][] {
     else if (c !== '\r') cell += c
   }
   rows.at(-1)!.push(cell)
+  // Excel may save a CSV with every line as one quoted cell.
+  if (rows.length > 1 && rows.every((r) => r.length === 1) && /[,;\t]"/.test(rows[0][0])) return split(rows.map((r) => r[0]).join('\n'))
   return rows
 }
 

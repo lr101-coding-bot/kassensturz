@@ -24,6 +24,7 @@ Everything is in one SQLite file, `data/kassensturz.db`. Back up that folder. It
 | --- | --- |
 | DKB, PDF | Tested with a real statement |
 | Any bank, CSV or Excel (.xlsx) with column titles | Tested with made-up files in the layouts of ING, Sparda/Volksbank and DKB, not yet with real exports |
+| PayPal, CSV | Tested with made-up files in the layouts of public examples (activity and statement export), not yet with real ones. See below |
 | Any other bank, PDF | Taught in the app, see below. Tested with made-up statements in three layouts and with the DKB one |
 | Depot documents, PDF, CSV or Excel | Tested with made-up files and with anonymised examples from several banks, not yet with real ones. See below |
 
@@ -33,7 +34,7 @@ If a file has balances, opening balance plus all bookings must give the closing 
 
 **Your folders** shows every file as it lies in Nextcloud, with what was read and what was not. Once a layout is taught, every file it fits is read. “Exclude folder” leaves out a folder with all its subfolders, “Ignore” a single file; both can be taken back under “Excluded”. Statements already read stay. Removing a statement that came from Nextcloud also excludes it, or the next refresh would bring it back.
 
-**Remove a bank** under Statements, Banks and accounts. All its statements and bookings go. Its folder in Nextcloud is excluded if nothing else is in it, otherwise its single files; “Read again” brings them back. A layout you taught and its entry under “Banks and rates” stay and have their own Remove.
+**Remove a bank** under Bank accounts. All its statements and bookings go. Its folder in Nextcloud is excluded if nothing else is in it, otherwise its single files; “Read again” brings them back. A layout you taught and its entry under “Banks and rates” stay and have their own Remove.
 
 **Add a bank in code:** write a `StatementParser` (`src/parsers/types.ts`), list it in `src/parsers/index.ts` before the general one, and add a test like those in `test/parsers.test.ts`. For CSV or Excel it is usually enough to add a column title in `src/parsers/table.ts`.
 
@@ -50,13 +51,23 @@ Put them in the same folder or upload them. The app reads Wertpapierabrechnungen
 
 Not read: bonds, crypto, cancellations (Storno), and some layouts, among them several from Commerzbank, Consorsbank, comdirect and Deutsche Bank. These files are listed under “Your folders” with the reason, if they are recognised as depot documents.
 
+## PayPal
+
+Download the activity as CSV. PayPal then is an account of its own with its balance, and its payments count at the store they went to. The bank's booking for the same amount, up to ten days after PayPal's, becomes a transfer to PayPal, so nothing counts twice. A PayPal booking on a bank statement that no line in the file explains keeps counting as before. Refunds take away from the store; money from friends is income.
+
+Payments in another currency count with the euros PayPal took. One paid from a balance in that currency is left out. PayPal's PDF statements are not read.
+
 ## Foreign currencies
 
 Amounts are in euros as the bank booked them. The fee of a cash machine abroad is printed in the local currency; it is converted with the rate in the same booking, and left out if there is none. CSV and Excel files with bookings in another currency are refused.
 
 ## All money together
 
-The overview adds up bank accounts, Tagesgeld and portfolio for each day. Money that leaves one of your accounts and turns up in another within two weeks counts under bank accounts in between, also when no statement shows where it was. Bank accounts need a balance in the statement and stay at the last known one until the next statement. Under Statements, Banks and accounts, each account is a bank account, Tagesgeld or not in the total. The averages use the last twelve months that statements cover completely.
+The overview adds up bank accounts, Tagesgeld and portfolio for each day. Money that leaves one of your accounts and turns up in another within two weeks counts under bank accounts in between, also when no statement shows where it was. Bank accounts stay at the last known balance until the next statement. Under Bank accounts, each account is a bank account, Tagesgeld or not in the total. The averages use the last twelve months that statements cover completely.
+
+## Bank accounts
+
+All bank accounts in one chart, with the current balance of each. A balance can be entered for today or for an earlier day that no statement with a balance covers. Later bookings are added to it, and the next statement with a balance takes over. For an account whose files print no balance, the days before are worked out backwards from its bookings.
 
 ## Tagesgeld
 

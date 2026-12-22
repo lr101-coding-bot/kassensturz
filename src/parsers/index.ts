@@ -1,5 +1,6 @@
 import { readDepot, type DepotDocument } from './depot.ts'
 import { dkbPdf } from './dkb-pdf.ts'
+import { paypal } from './paypal.ts'
 import { readPdf } from './pdf.ts'
 import { readCsv, readExcel } from './sheet.ts'
 import { table } from './table.ts'
@@ -7,7 +8,7 @@ import { readTaught, type Format } from './taught.ts'
 import { StatementError, type Statement, type StatementFile, type StatementParser } from './types.ts'
 
 /** The first parser that recognises a file reads it, so specific banks come before the general one. */
-export const parsers: StatementParser[] = [dkbPdf, table]
+export const parsers: StatementParser[] = [dkbPdf, paypal, table]
 
 const startsWith = (bytes: Uint8Array, ...magic: number[]) => magic.every((b, i) => bytes[i] === b)
 

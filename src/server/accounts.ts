@@ -43,6 +43,7 @@ export function loadAccounts(db: Db, today: string, transfers: Linked[], phases:
     FROM files f WHERE f.error IS NULL AND f.depot IS NULL ORDER BY f.to_date, f.id`)
   const uncounted = new Set(db.all('SELECT account FROM uncounted_accounts').map((r) => r.account))
   const savings = new Map(db.all('SELECT account, track FROM savings_accounts').map((r) => [r.account as string, r.track as number]))
+  const entered = Map.groupBy(db.all('SELECT account, date, cents FROM balances ORDER BY date'), (r) => r.account as string)
   const byAccount = Map.groupBy(bookings(db), (b) => b.account)
   const accounts = [...Map.groupBy(files, (f) => f.account as string)].map(([id, own]): Held => {
     // The balance holds from the file's last booking on. Its period may reach into days that another file has bookings for.
@@ -56,12 +57,14 @@ export function loadAccounts(db: Db, today: string, transfers: Linked[], phases:
     const lines = savings.has(id) ? changedBookings(db, mine) : []
     const changes = lines.flatMap((l, i) => (l.edited || l.skipped ? [{ date: mine[i].date, cents: -mine[i].cents }, ...(l.skipped ? [] : [l])] : []))
     const valueOn = printed && changes.length ? (d: string) => changes.reduce((s, c) => s + (c.date <= d ? c.cents : 0), printed(d)) : printed
+      // Without a printed balance only the bookings are known; what the user entered says where they start from.
+      ?? (!savings.has(id) && entered.has(id) ? (d: string) => [...perDay].reduce((s, [date, cents]) => s + (date <= d ? cents : 0), 0) : null)
     const bank = own.at(-1)!.bank as string, asOf = own.at(-1)!.to_date as string
     const kind = savings.has(id) ? 'savings' : uncounted.has(id) ? 'none' : 'bank'
     return {
       id, bank, iban: own.at(-1)!.iban || null, asOf, files: own.length, since: 0, kind,
       balance: valueOn?.(asOf > today ? asOf : today) ?? null,
-      track: savings.get(id) ?? null,
+      track: savings.get(id) ?? null, corrections: [],
       first: own.map((f) => f.from_date as string).sort()[0], end: asOf, leaves: null, bookings: lines, arrivals: [], valueOn,
     }
   })
@@ -79,8 +82,27 @@ export function loadAccounts(db: Db, today: string, transfers: Linked[], phases:
     const counted = a.arrivals.filter((m) => !m.skipped)
     a.since = counted.reduce((s, m) => s + m.cents, 0)
     if (counted.length) a.valueOn = (d) => counted.reduce((s, m) => s + (m.date <= d ? m.cents : 0), plainBalance(d))
+    const printed = files.filter((f) => f.account === a.id && f.closing != null).map((f) => ({ from: f.from_date as string, to: f.to_date as string }))
+    if (a.kind !== 'savings') correct(a, (entered.get(a.id) ?? []).map((r) => ({ date: r.date, cents: r.cents })), printed, today)
   }
   return accounts
+}
+
+/**
+ * Applies the balances the user entered. Each holds from the end of its day, with later bookings on top, until a
+ * statement that prints a balance covers the day or begins after it. If none does, the days before follow from it too.
+ */
+function correct(a: Held, entered: { date: string; cents: number }[], printed: { from: string; to: string }[], today: string) {
+  if (!entered.length) return
+  const before = a.valueOn!, known = entered.map((e) => ({ ...e, off: e.cents - before(e.date) }))
+  const replaced = (e: { date: string }, day: string) => printed.some((p) => p.to >= e.date && p.from <= day)
+  const last = (day: string) => known.findLast((e) => e.date <= day && !replaced(e, day)) ?? (printed.length ? undefined : known[0])
+  a.valueOn = (day) => before(day) + (last(day)?.off ?? 0)
+  a.corrections = entered.map((e) => ({ ...e, used: !replaced(e, e.date) }))
+  // What came or went before that day is part of the balance entered.
+  const from = last(today)?.date ?? ''
+  a.since = a.arrivals.reduce((s, m) => s + (!m.skipped && m.date > from ? m.cents : 0), 0)
+  a.balance = a.valueOn(today) - a.since
 }
 
 /** Track 1 keeps the plain name. */
@@ -132,7 +154,7 @@ export function removeAccount(db: Db, account: string, folder: string): string {
   db.transaction(() => {
     for (const r of mine) db.run('DELETE FROM files WHERE id = ?', r.id)
     for (const path of out) db.run('INSERT OR IGNORE INTO excluded VALUES (?)', path)
-    for (const t of ['uncounted_accounts', 'savings_accounts', 'routes', 'line_edits']) db.run(`DELETE FROM ${t} WHERE account = ?`, account)
+    for (const t of ['uncounted_accounts', 'savings_accounts', 'routes', 'line_edits', 'balances']) db.run(`DELETE FROM ${t} WHERE account = ?`, account)
     db.run('DELETE FROM routes WHERE target = ?', `account:${account}`)
   })
   db.forgetUndo()

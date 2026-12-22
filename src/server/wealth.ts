@@ -36,7 +36,10 @@ export function loadWealth(today: string, held: Held[], portfolio: Portfolio, sa
   const inTotal = new Set(held.filter((a) => a.kind !== 'none' && a.valueOn).map((a) => `account:${a.id}`))
   const onTheWay: OnTheWay[] = [...between(held, savings, transfers, inTotal), ...transfers.flatMap((t) => (t.arrived && t.arrived !== t.date && inTotal.has(t.from!) && inTotal.has(t.to!)
     ? [t.arrived > t.date ? { from: t.date, until: t.arrived, cents: t.cents } : { from: t.arrived, until: t.date, cents: -t.cents }] : []))]
-  const at = (date: string): WealthPoint => ({ date, accounts: own.reduce((s, a) => s + a.valueOn!(date), 0) + onTheWay.reduce((s, w) => s + (w.from <= date && date < w.until ? w.cents : 0), 0), savings: savedOn(date), portfolio: valueAt(date).value })
+  const at = (date: string): WealthPoint => {
+    const parts = own.map((a) => a.valueOn!(date))
+    return { date, parts, accounts: parts.reduce((s, p) => s + p, 0) + onTheWay.reduce((s, w) => s + (w.from <= date && date < w.until ? w.cents : 0), 0), savings: savedOn(date), portfolio: valueAt(date).value }
+  }
   const total = (p: WealthPoint) => p.accounts + p.savings + p.portfolio
 
   const accounts = held.map(({ end, leaves, bookings, arrivals, valueOn, ...account }) => account)

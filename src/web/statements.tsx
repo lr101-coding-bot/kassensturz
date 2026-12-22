@@ -1,16 +1,13 @@
 import { useRef, useState, type DragEvent } from 'react'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
-import { eur, nice, plural, signed } from './format.ts'
+import { iban, nice, plural } from './format.ts'
 import { useApp } from './hooks.ts'
-import type { AccountKind } from '../shared/types.ts'
 import { Unread } from './unread.tsx'
 
 const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-const KINDS: [AccountKind, string][] = [['bank', 'Bank account'], ['savings', 'Tagesgeld'], ['none', 'Not in total']]
-const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
 
 export function StatementsView({ signOut, refresh }: { signOut: () => void; refresh: () => Promise<void> }) {
-  const { state: { files, formats, nextcloud, names, spending, passwordLogin, wealth }, send, edit } = useApp()
+  const { state: { files, formats, nextcloud, names, spending, passwordLogin }, send, edit } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -35,7 +32,7 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
       <h1>Statements</h1>
       <section className={over ? 'panel drop over' : 'panel drop'} {...drag}>
         <header><h2>Add statements</h2></header>
-        <p>Drop files here, or choose them. DKB’s PDFs are read right away. For PDFs of another bank, you mark two bookings once. CSV and Excel exports work for most banks. Depot documents (Wertpapierabrechnung, Sparplan, Depotauszug) go to your portfolio.</p>
+        <p>Drop files here, or choose them. DKB’s PDFs are read right away. For PDFs of another bank, you mark two bookings once. CSV and Excel exports work for most banks. Depot documents (Wertpapierabrechnung, Sparplan, Depotauszug) go to your portfolio. From PayPal, download your activity as CSV (Activity, Download, Custom): each PayPal payment on your bank statement is then replaced by the store it was for.</p>
         <input ref={input} type="file" multiple accept=".pdf,.csv,.xlsx,.txt" hidden onChange={(e) => void upload(e.target.files)} />
         <button type="button" className="btn" disabled={busy} onClick={() => input.current!.click()}>{busy ? 'Reading…' : 'Choose files'}</button>
         {error && <p className="err" role="alert">{error}</p>}
@@ -83,22 +80,6 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
               <td className="num"><Confirm sure="Remove" label={`Remove the format of ${f.bank}`} onConfirm={() => void send('DELETE', `/formats/${f.id}`)}>Remove</Confirm></td></tr>
           ))}</tbody></table>
           <p className="small soft hint">If a bank changes its layout, teach the new one as well. The old one stays for older statements.</p>
-        </section>
-      )}
-      {wealth.accounts.length > 0 && (
-        <section className="panel">
-          <header><h2>Banks and accounts</h2></header>
-          <table className="list accounts"><tbody>{wealth.accounts.map((a) => (
-            <tr key={a.id}>
-              <td className="wrap">{a.bank}<span className="small soft block">{a.iban && a.iban !== 'DEMO' ? `${iban(a.iban)}, ` : ''}as of {nice(a.asOf)}{a.since !== 0 && `, and ${signed(a.since)} moved ${a.since > 0 ? 'here' : 'away'} after it`}</span></td>
-              <td><select className="small-select" aria-label={`What is ${a.bank}${a.iban ? ` ${iban(a.iban)}` : ''}?`} value={a.kind} onChange={(e) => void edit('account.kind', { account: a.id, kind: e.target.value })}>
-                {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select></td>
-              <td className="num">{a.balance == null ? <span className="soft">No balance in its files</span> : eur(a.balance)}</td>
-              <td className="num"><Confirm sure={`Remove with ${plural(a.files, 'statement')}`} label={`Remove ${a.bank}${a.iban ? ` ${iban(a.iban)}` : ''}`} onConfirm={() => void send('DELETE', `/accounts/${encodeURIComponent(a.id)}`)}>Remove</Confirm></td>
-            </tr>
-          ))}</tbody></table>
-          <p className="small soft hint">Tagesgeld accounts are left out of your bank balance and appear under <a className="link" href="#tagesgeld">Tagesgeld</a> instead. Removing an account takes out all its statements and bookings. Its files stay in Nextcloud and are listed under “Excluded”, where you can bring them back.</p>
         </section>
       )}
       <section className="panel">

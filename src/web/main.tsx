@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type For
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { Reply, State } from '../shared/types.ts'
+import { AccountsView } from './accounts.tsx'
 import { Confirm } from './controls.tsx'
 import { nice } from './format.ts'
 import { AppContext, type App as AppApi } from './hooks.ts'
@@ -36,7 +37,7 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
   }
 }
 
-const TABS = ['Overview', 'Portfolio', 'Tagesgeld', 'Statements'] as const
+const TABS = ['Overview', 'Accounts', 'Portfolio', 'Tagesgeld', 'Statements'] as const
 type Tab = (typeof TABS)[number]
 interface Place { tab: Tab; store: string | null; teach: number | null }
 function placeFromUrl(): Place {
@@ -159,12 +160,13 @@ function App() {
             <button type="button" className="icon" onClick={switchTheme} aria-label={dark ? 'Light mode' : 'Dark mode'}>{dark ? Sun : Moon}<span>{dark ? 'Light mode' : 'Dark mode'}</span></button>
             <button type="button" className={refreshing ? 'btn busy' : 'btn'} disabled={refreshing} onClick={() => void refresh()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg><span>{refreshing ? 'Reading…' : 'Refresh'}</span></button>
           </div>
-          <nav className="tabs" aria-label="Main">{TABS.map((t) => <a key={t} href={`#${t.toLowerCase()}`} aria-current={t === tab ? 'page' : undefined}>{t}</a>)}</nav>
+          <nav className="tabs" aria-label="Main">{TABS.map((t) => <a key={t} href={`#${t.toLowerCase()}`} aria-current={t === tab ? 'page' : undefined}>{t === 'Accounts' ? <><span className="full">Bank accounts</span><span className="brief">Accounts</span></> : t}</a>)}</nav>
         </div>
         <main>
           {state.demo && <div className="demo"><span>You are looking at made-up data.</span><Confirm sure="Remove all demo data, also what I changed" onConfirm={() => void act('DELETE', '/demo')}>Start with my own</Confirm></div>}
           {store != null && <StorePage key={store} name={store} back={() => { location.hash = 'overview' }} />}
           {tab === 'Overview' && store == null && <StoresView view={stores} setView={setStores} dark={dark} goToStatements={() => { location.hash = 'statements' }} />}
+          {tab === 'Accounts' && <AccountsView />}
           {tab === 'Portfolio' && <PortfolioView />}
           {tab === 'Tagesgeld' && <SavingsView />}
           {teach != null && <TeachPage key={teach} id={teach} />}

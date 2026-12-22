@@ -1,5 +1,6 @@
 import { daysBetween } from '../shared/dates.ts'
 import type { Flow, Payment, Place, Spending, StoreInfo, Transfer } from '../shared/types.ts'
+import { isTopUp, PAYPAL } from '../parsers/paypal.ts'
 import type { Entry } from '../parsers/types.ts'
 import { guess } from '../stores/brands.ts'
 import { CASH, FEES, identify, TRANSFER, type Me } from '../stores/identify.ts'
@@ -75,6 +76,32 @@ function pair(own: Moved[], maybe: Maybe[], routes: Map<string, Place>, savings:
   return [...joined, ...single]
 }
 
+/** The bank takes the money some days after the purchase. */
+const PAYPAL_DAYS = 10
+
+/**
+ * PayPal shows what was bought and that the bank paid for it; the bank only shows PayPal. So the bank's booking becomes a
+ * transfer to PayPal, and what PayPal's own statement says counts as the purchase. Returns the bookings this explains.
+ */
+function paypalTransfers(all: Booking[], routes: Map<string, Place>): { transfers: Transfer[]; used: Set<Booking> } {
+  const topUps = all.filter((b) => b.account === PAYPAL && isTopUp(b.kind)), used = new Set<Booking>(topUps), transfers: Transfer[] = []
+  if (!topUps.length) return { transfers, used }
+  const byCents = Map.groupBy(all.filter((b) => b.account !== PAYPAL && fold(`${b.name} ${b.text}`).includes('paypal')), (b) => b.cents)
+  const here: Place = `account:${PAYPAL}`, open: Booking[] = [], count = new Map<Place, number>()
+  for (const p of topUps) {
+    const bank = byCents.get(-p.cents)?.find((b) => { const days = daysBetween(p.date, b.date); return !used.has(b) && days >= -1 && days <= PAYPAL_DAYS })
+    if (!bank) { open.push(p); continue }
+    used.add(bank)
+    const there: Place = `account:${bank.account}`
+    count.set(there, (count.get(there) ?? 0) + 1)
+    transfers.push({ ...(p.cents > 0 ? { date: bank.date, arrived: p.date, from: there, to: here } : { date: p.date, arrived: bank.date, from: here, to: there }), name: PAYPAL, cents: Math.abs(p.cents), account: bank.account })
+  }
+  // The bank's next statement will show the others. Until then they are taken to be from the account that usually pays.
+  const usual = routes.get(`${PAYPAL}|${keyOf(PAYPAL)}`) ?? [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  for (const p of open) transfers.push({ date: p.date, arrived: null, name: PAYPAL, cents: Math.abs(p.cents), from: p.cents > 0 ? usual : here, to: p.cents > 0 ? here : usual, account: PAYPAL })
+  return { transfers, used }
+}
+
 /** The statement that continues where another one ends: same day, and it opens with the other's closing balance */
 function followers(db: Db): Map<number, number> {
   const files = db.all(`SELECT f.id, ${ACCOUNT} AS account, f.closing, MIN(b.date) AS first, MAX(b.date) AS last, f.closing - SUM(b.cents) AS opening
@@ -119,14 +146,16 @@ export function loadSpending(db: Db): Spending {
   }
   const invested: Transfer[] = []
 
+  const viaPaypal = paypalTransfers(all, routes)
   for (const b of all) {
+    if (viaPaypal.used.has(b)) continue
     const bought = shares(b)
     if (bought) { invested.push(bought); continue }
     const found = identify(b, me)
     const key = keyOf(found.name)
     const name = alias.get(key) ?? spelling.get(key) ?? spelling.set(key, found.name).get(key)!
     if (found.type === 'own' || markedKeys.has(keyOf(name))) { own.push({ date: b.date, name, cents: b.cents, account: b.account }); continue }
-    const half = (part: object) => { if (accounts.size > 1) maybe.push({ date: b.date, cents: b.cents, account: b.account, drop: () => dropped.add(part) }) }
+    const half = (part: object) => { if (accounts.size > 1 && b.account !== PAYPAL) maybe.push({ date: b.date, cents: b.cents, account: b.account, drop: () => dropped.add(part) }) }
     if (found.type === 'income') { const flow = { date: b.purchasedOn, name, cents: b.cents }; income.push(flow); half(flow); continue }
 
     const add = (store: string, cents: number, first: StoreInfo) => {
@@ -142,7 +171,7 @@ export function loadSpending(db: Db): Spending {
     if (b.feeCents) add(FEES, b.feeCents, { category: 'Cash and fees', regular: false })
   }
   const savings = new Set(db.all('SELECT account FROM savings_accounts').map((r) => r.account as string))
-  const transfers = [...pair(own, maybe, routes, savings), ...invested]
+  const transfers = [...pair(own, maybe, routes, savings), ...invested, ...viaPaypal.transfers]
   if (dropped.size) {
     payments = payments.filter((p) => !dropped.has(p))
     income = income.filter((p) => !dropped.has(p))
@@ -160,6 +189,6 @@ export function loadSpending(db: Db): Spending {
     const upTo: string | null = ends.filter((e) => keep(e.account)).map((e) => e.d as string).sort().at(-1) ?? null
     return { from: dates[0] ?? null, upTo: upTo && dates.length && upTo < dates.at(-1)! ? dates.at(-1)! : upTo }
   }
-  const whole = range(() => true), everyday = range((a) => !savings.has(a))
+  const whole = range(() => true), everyday = range((a) => !savings.has(a) && a !== PAYPAL)
   return { payments, income, transfers, markedOwn: marked, stores, categories, ...whole, everyday: everyday.from ? everyday : whole }
 }

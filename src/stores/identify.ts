@@ -1,3 +1,4 @@
+import { isRefund, isTopUp, PAYPAL } from '../parsers/paypal.ts'
 import type { Entry } from '../parsers/types.ts'
 import { brands, type Brand } from './brands.ts'
 import { fold, plain } from './fold.ts'
@@ -130,6 +131,7 @@ export function identify(entry: Entry, me: Me): Booking {
     const note = entry.name ? entry.text : tokensOf(entry.text).slice(plain(me.names.find((n) => sameName(counterpart, n)) ?? '').split(' ').length).join(' ')
     return { type: 'own', name: tokensOf(note.replace(/ DATUM .*/, '')).filter((w) => !/\d{2}/.test(w)).join(' ').slice(0, 60) || 'Transfer' }
   }
+  if (isTopUp(entry.kind)) return { type: 'own', name: PAYPAL }
   if (entry.name && me.names.some((n) => fullName(entry.name, n))) return { type: 'own', name: nicer(nameOf(entry.name)) }
   if (/geldautomat|bargeldauszahlung|barauszahlung/.test(kind) || /\b(?:bargeldauszahlung|geldautomat)\b/.test(fold(entry.text))) return { type: 'store', name: CASH }
 
@@ -147,7 +149,8 @@ export function identify(entry: Entry, me: Me): Booking {
   // A friend's transfer saying "Aldi" is not a purchase at Aldi, so transfers only count when the name itself matches.
   const brand = findBrand(who, isTransfer) ?? (isTransfer || shop || entry.name ? undefined : findBrand(both, false))
   if (brand) return { type: 'store', name: brand.name, brand }
-  if (entry.cents > 0 && !isCard) return { type: 'income', name: entry.name ? nicer(nameOf(entry.name)) : person(counterpart) }
+  // A refund takes away from what was spent at the store.
+  if (entry.cents > 0 && !isCard && !isRefund(entry.kind)) return { type: 'income', name: entry.name ? nicer(nameOf(entry.name)) : person(counterpart) }
   const name = isCard || shop ? merchant(who) : isTransfer && !entry.name ? person(who) : nicer(nameOf(who))
   return { type: 'store', name: name || 'Unknown' }
 }

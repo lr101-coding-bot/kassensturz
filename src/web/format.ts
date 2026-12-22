@@ -14,6 +14,9 @@ export const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((t, x) =>
 export function accountName(a: { bank: string; iban: string | null }, all: { bank: string }[]) {
   return `${a.bank ?? 'Bank account'}${a.iban && all.filter((x) => x.bank === a.bank).length > 1 ? ` …${a.iban.slice(-4)}` : ''}`
 }
+export const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
+// In an order in which neighbours stay apart, also for the colour-blind
+export const COLORS = [7, 6, 5, 4, 3, 2, 1].map((n) => `var(--c${n})`)
 export const plural = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`
 
 /** Reads what people type here: "1.234,56", "5.000" (five thousand), "3,5", "3.5", "12 €". NaN if it is no number. */

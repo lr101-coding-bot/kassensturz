@@ -25,7 +25,7 @@ const COLUMNS = {
 } as const
 type Column = keyof typeof COLUMNS
 
-const words = (s: string) => fold(s).replace(/[^a-z0-9]+/g, ' ').trim()
+export const words = (s: string) => fold(s).replace(/[^a-z0-9]+/g, ' ').trim()
 
 function header(row: string[]): Partial<Record<Column, number>> | null {
   const titles = row.map(words)
@@ -40,14 +40,14 @@ function header(row: string[]): Partial<Record<Column, number>> | null {
   return found.date != null && hasAmount && row.filter((c) => c.trim()).length >= 3 ? found : null
 }
 
-function date(cell: string) {
+export function date(cell: string) {
   const german = cell.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})\b/)
   if (german) return `${german[3].padStart(4, '20')}-${german[2].padStart(2, '0')}-${german[1].padStart(2, '0')}`
   return cell.match(/^\d{4}-\d{2}-\d{2}/)?.[0]
 }
 
 /** "-1.234,56 €", "1,234.56" and Excel's plain "-12.5" all become cents. */
-function cents(cell: string) {
+export function cents(cell: string) {
   let s = cell.replace(/[−–]/g, '-').replace(/[^\d.,+-]/g, '')
   if (!/\d/.test(s)) return null
   const sign = s.includes('-') ? -1 : 1

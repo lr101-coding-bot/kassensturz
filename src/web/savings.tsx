@@ -4,12 +4,10 @@ import type { SavingsLine, Track } from '../shared/types.ts'
 import { sameBank } from '../stores/fold.ts'
 import { LineChart, StackChart } from './charts.tsx'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
-import { dec, eur, nice, plural, signed } from './format.ts'
+import { COLORS, dec, eur, nice, plural, signed } from './format.ts'
 import { useApp } from './hooks.ts'
 import { beforeStart, NoData, Outside, PeriodBar, usePeriod, within } from './period.tsx'
 
-// In an order in which neighbours stay apart, also for the colour-blind
-const COLORS = [7, 6, 5, 4, 3, 2, 1].map((n) => `var(--c${n})`)
 export const trackName = (t: Track) => t.bank ?? 'Tagesgeld'
 
 export function SavingsView() {
@@ -41,7 +39,7 @@ export function SavingsView() {
           <h2>Where is your Tagesgeld now?</h2>
           <p>Enter the bank and its rate. Next you add your balance, and from then on interest and Sparplan are calculated for you.</p>
           {bankForm(null)}
-          {wealth.accounts.length > 0 && <p className="small soft hint">Are its statements here already? Then choose Tagesgeld for that account under <a className="link" href="#statements">Statements</a>.</p>}
+          {wealth.accounts.length > 0 && <p className="small soft hint">Are its statements here already? Then choose Tagesgeld for that account under <a className="link" href="#accounts">Bank accounts</a>.</p>}
         </section>
       </>
     )

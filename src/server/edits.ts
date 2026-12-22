@@ -142,6 +142,22 @@ export const edits: Record<string, (c: Context) => string> = {
     if (!a.valueOn) return `${found.bank} is now Tagesgeld, but its files show no balance to add.`
     return `${found.bank} now counts as Tagesgeld${listed ? '. Its statements replace the calculated balance' : ', next to what you have there already'}.`
   },
+  'account.balance': ({ db, body, today }) => {
+    const account = text(body, 'account', 'The account', 60), day = body.date == null ? today : date(body, 'date', 'The date', today), want = cents(body, 'value', 'The balance', -MOST)
+    const files = db.all(`SELECT f.bank, f.from_date, f.to_date, f.closing FROM files f WHERE ${ACCOUNT} = ? AND f.error IS NULL AND f.depot IS NULL ORDER BY f.to_date DESC`, account)
+    if (!files.length) throw new UserError('This account no longer exists. Reload the page.')
+    if (db.get('SELECT 1 FROM savings_accounts WHERE account = ?', account)) throw new UserError('This account is Tagesgeld. Change its balance there.')
+    const first = files.map((f) => f.from_date as string).sort()[0]
+    if (day < first) throw new UserError(`Its statements begin on ${german(first)}. Choose that day or a later one.`)
+    const covering = files.find((f) => f.closing != null && f.from_date <= day && day <= f.to_date)
+    if (covering) throw new UserError(`A statement of ${covering.bank} covers ${german(day)}, so its balance counts.${covering.to_date < today ? ` Choose a day after ${german(covering.to_date)}.` : ''}`)
+    db.run('INSERT INTO balances VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET cents = excluded.cents', account, day, want)
+    return `${files[0].bank}${day === today ? '' : ` on ${german(day)}`} set to ${euro(want)}.`
+  },
+  'account.uncorrect': ({ db, body }) => {
+    if (!db.run('DELETE FROM balances WHERE account = ? AND date = ?', text(body, 'account', 'The account', 60), date(body, 'date', 'The date')).changes) throw new UserError('This balance is no longer listed. Reload the page.')
+    return 'Removed. The balance follows from your statements again.'
+  },
   'path.exclude': ({ db, body }) => {
     const path = text(body, 'path', 'The path', 2000), what = path.endsWith('/') ? 'Folder' : 'File', name = path.split('/').filter(Boolean).at(-1)
     if (body.on !== true) {
@@ -295,7 +311,7 @@ export const edits: Record<string, (c: Context) => string> = {
   },
   'track.remove': ({ db, body }) => {
     const track = trackOf(db, body)
-    if (db.get('SELECT 1 FROM savings_accounts WHERE track = ?', track)) throw new UserError('Remove its statements first, under Statements, Banks and accounts.')
+    if (db.get('SELECT 1 FROM savings_accounts WHERE track = ?', track)) throw new UserError('Remove its statements first, under Bank accounts.')
     for (const t of TRACKED) db.run(`DELETE FROM ${t} WHERE track = ?`, track)
     db.run('DELETE FROM routes WHERE target = ?', trackPlace(track))
     return 'Removed, with its rates and movements.'

@@ -49,7 +49,7 @@ export interface Spending {
   categories: string[]
   from: string | null
   upTo: string | null
-  /** The same without Tagesgeld accounts, whose statements often cover a whole year */
+  /** The same without Tagesgeld accounts and PayPal, whose files often cover years that no bank statement does */
   everyday: { from: string | null; upTo: string | null }
 }
 
@@ -179,9 +179,12 @@ export interface Account {
   first: string
   /** Tagesgeld only */
   track: number | null
+  /** Balances the user entered, oldest first. One is not used when a statement covers its day. */
+  corrections: { date: string; cents: number; used: boolean }[]
 }
 
-export interface WealthPoint { date: string; accounts: number; savings: number; portfolio: number }
+/** `parts` are the bank accounts that have a balance, in their order; `accounts` is their sum with what is on its way */
+export interface WealthPoint { date: string; accounts: number; parts: number[]; savings: number; portfolio: number }
 
 export interface Wealth {
   accounts: Account[]

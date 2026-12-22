@@ -258,6 +258,7 @@ a.name { color: inherit; text-decoration: none }
 .track-acts .btn { min-height: 34px; padding: 4px 11px }
 .track-acts .small-select { width: 210px }
 
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px }
 .held { color: var(--soft); margin: 2px 0 0 }
 .transfers select, .small-select { width: 170px; height: 34px; font-size: 14px; padding: 3px 8px }
 .transfers td { vertical-align: middle }
@@ -368,6 +369,9 @@ a.btn { text-decoration: none }
 .sign-in form, .sign-in div { width: min(320px, 100%); display: grid; gap: 14px }
 
 @media (max-width: 699px) {
+  .tabs .full { display: none }
+  .tabs { justify-content: space-between; gap: 0 }
+  .tabs a { padding: 9px 4px; font-size: 13px }
   .c-ch, .x-ch, .c-n, .x-n, .hide-s { display: none }
   .c-name { width: 116px } .c-sum { width: 84px }
   .name i { display: none }
@@ -403,6 +407,7 @@ a.btn { text-decoration: none }
   /* Smaller text in fields makes iPhones zoom in. */
   input:not([type=checkbox]), select, .editing input:not([type=checkbox]) { font-size: 16px }
 }
+@media (min-width: 700px) { .tabs .brief { display: none } }
 @media (min-width: 760px) {
   .phases { table-layout: fixed }
   .phases th:first-child { width: 34% }

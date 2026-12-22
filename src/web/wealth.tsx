@@ -1,5 +1,6 @@
 import { daysIn } from '../shared/dates.ts'
 import type { Place, Spending } from '../shared/types.ts'
+import { knownOn } from './accounts.tsx'
 import { StackChart } from './charts.tsx'
 import { dec, eur, LONG_MONTHS, nice, signed, sum } from './format.ts'
 import { useApp } from './hooks.ts'
@@ -60,19 +61,19 @@ export function WealthChart() {
   const period = usePeriod()
   const now = wealth.history.at(-1), shown = within(wealth.history, period)
   const layers = [
-    { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#statements', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
+    { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#accounts', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
     { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.tracks.length > 0 },
     { key: 'portfolio', name: portfolio.bank ? `Portfolio, ${portfolio.bank}` : 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
   ] as const
   const there = layers.filter((l) => l.there)
-  const old = wealth.accounts.filter((a) => a.kind === 'bank' && a.balance != null).map((a) => a.asOf).sort()[0]
+  const old = wealth.accounts.filter((a) => a.kind === 'bank' && a.balance != null).map(knownOn).sort()[0]
   if (!now || !there.length) return null
   return (
     <section className="panel">
       <header><ul className="parts">{there.toReversed().map((l) => <li key={l.key}><a href={l.href}><i style={{ background: l.color }} />{l.name} <b>{eur((shown.at(-1) ?? now)[l.key], 0)}</b></a></li>)}</ul></header>
       {shown.length > 1 ? <StackChart dates={shown.map((h) => h.date)} layers={there.map((l) => ({ name: l.name, color: l.color, values: shown.map((h) => h[l.key]) }))} />
         : <NoData title={period.title} soon={wealth.history.length < 2} />}
-      {(old && old < now.date || there.length < 3) && <p className="small soft foot">{old && old < now.date && `Bank accounts as of ${nice(old)}, your last statement. `}{there.length < 3 && `Still missing: ${layers.filter((l) => !l.there).map((l) => l.name).join(' and ')}.`}</p>}
+      {(old && old < now.date || there.length < 3) && <p className="small soft foot">{old && old < now.date && `Bank accounts as of ${nice(old)}, the last known balance. `}{there.length < 3 && `Still missing: ${layers.filter((l) => !l.there).map((l) => l.name).join(' and ')}.`}</p>}
     </section>
   )
 }
