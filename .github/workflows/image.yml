@@ -1,0 +1,60 @@
+name: Image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      # The Dockerfile also checks types and runs the tests.
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: kassensturz:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start it the way it is deployed
+        run: |
+          docker run -d --name app --init --cap-drop ALL --security-opt no-new-privileges:true -e AUTH=proxy -p 127.0.0.1:3000:3000 kassensturz:test
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:3000/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/ | grep -q '<div id="root"' || { docker logs app; exit 1; }
+          curl -fsS http://127.0.0.1:3000/api/state > /dev/null || { docker logs app; exit 1; }
+
+      - uses: docker/login-action@v4
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha

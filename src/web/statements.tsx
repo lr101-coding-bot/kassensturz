@@ -1,0 +1,102 @@
+import { useRef, useState, type DragEvent } from 'react'
+import { Confirm, Edit, Field, LineForm } from './controls.tsx'
+import { eur, nice, plural } from './format.ts'
+import { useApp } from './hooks.ts'
+
+const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+const Bad = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17v.01" /><circle cx="12" cy="12" r="9.5" /></svg>
+const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
+
+export function StatementsView({ signOut }: { signOut: () => void }) {
+  const { state: { files, nextcloud, names, spending, passwordLogin, wealth }, send, edit } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const [all, setAll] = useState(false)
+
+  const upload = async (list: FileList | null) => {
+    if (!list?.length) return
+    const form = new FormData()
+    for (const f of list) form.append('file', f)
+    setBusy(true)
+    setError((await send('POST', '/statements', form)) ?? '')
+    setBusy(false)
+    if (input.current) input.current.value = ''
+  }
+  const drag = { onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) }, onDragLeave: () => setOver(false), onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files) } }
+  const shown = all ? files : files.slice(0, 12)
+  return (
+    <>
+      <h1>Statements</h1>
+      <section className={over ? 'panel drop over' : 'panel drop'} {...drag}>
+        <header><h2>Add statements</h2></header>
+        <p>Drop files here, or choose them. PDF works for DKB; CSV and Excel exports work for ING, Sparda, DKB and most other banks.</p>
+        <input ref={input} type="file" multiple accept=".pdf,.csv,.xlsx,.txt" hidden onChange={(e) => void upload(e.target.files)} />
+        <button type="button" className="btn" disabled={busy} onClick={() => input.current!.click()}>{busy ? 'Reading…' : 'Choose files'}</button>
+        {error && <p className="err" role="alert">{error}</p>}
+      </section>
+      <section className="panel">
+        <header><h2>Nextcloud folder</h2>{nextcloud && !nextcloud.fromEnv && !connecting && <span className="acts"><button type="button" className="link" onClick={() => setConnecting(true)}>Change</button><Confirm sure="Disconnect" onConfirm={() => void send('DELETE', '/nextcloud')}>Disconnect</Confirm></span>}</header>
+        {nextcloud && !connecting ? <p><b>/{nextcloud.folder.replace(/^\/+/, '')}</b> on {nextcloud.url.replace(/^https?:\/\//, '')}, as {nextcloud.user}. Refresh reads files it has not seen before, also from subfolders.</p> : (
+          <>
+            <p>Connect the folder with your statements, and Refresh reads new ones. Create an app password in Nextcloud under Settings, Security.</p>
+            <LineForm action="Connect" submit={async (f) => { const problem = await send('PUT', '/nextcloud', { url: f.text('url'), user: f.text('user'), password: f.text('password'), folder: f.text('folder') }); if (!problem) setConnecting(false); return problem }}>
+              <Field label="Address"><input name="url" inputMode="url" placeholder="https://cloud.example.org" defaultValue={nextcloud?.url} required /></Field>
+              <Field label="User name"><input name="user" autoComplete="off" defaultValue={nextcloud?.user} required /></Field>
+              <Field label="App password"><input name="password" type="password" autoComplete="new-password" placeholder={nextcloud ? 'unchanged' : ''} required={!nextcloud} /></Field>
+              <Field label="Folder"><input name="folder" placeholder="Finanzen/Kontoauszüge" defaultValue={nextcloud?.folder} /></Field>
+            </LineForm>
+          </>
+        )}
+      </section>
+      {files.length > 0 && (
+        <section className="panel">
+          <header><h2>Files</h2><span className="small soft">{plural(files.length, 'file')}</span></header>
+          <div className="scroll"><table className="list"><thead><tr><th>File</th><th className="hide-s">Account</th><th className="hide-s">Period</th><th className="num hide-s">Bookings</th><th>Check</th><th /></tr></thead><tbody>
+            {shown.map((f) => (
+              <tr key={f.id}>
+                <td className="wrap">{f.name}{f.error && <span className="fail block">{f.error}</span>}</td>
+                <td className="hide-s">{f.bank ?? '–'}{f.iban && f.iban !== 'DEMO' && <span className="small soft block">{iban(f.iban)}</span>}</td>
+                <td className="hide-s">{f.from && f.to ? `${nice(f.from)} – ${nice(f.to)}` : '–'}</td>
+                <td className="num hide-s">{f.error ? '–' : f.bookings}</td>
+                <td>{f.error ? <span className="state bad"><Bad />Not read</span> : f.checked ? <span className="state"><Good />Adds up</span> : <span className="state soft" data-tip="This file has no balances to compare the bookings with.">No balances</span>}</td>
+                <td className="num"><Confirm sure="Remove" label={`Remove ${f.name}`} onConfirm={() => void send('DELETE', `/statements/${f.id}`)}>Remove</Confirm></td>
+              </tr>
+            ))}
+          </tbody></table></div>
+          {files.length > 12 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${files.length}`}</button>}
+          <p className="small soft hint">Opening balance plus every booking must equal the closing balance. If not, nothing from that file is used. Bookings that are in two files count once.</p>
+        </section>
+      )}
+      {wealth.accounts.length > 0 && (
+        <section className="panel">
+          <header><h2>Accounts</h2></header>
+          <table className="list"><tbody>{wealth.accounts.map((a) => (
+            <tr key={a.id}>
+              <td className="wrap">{a.bank}<span className="small soft block">{a.iban && a.iban !== 'DEMO' ? `${iban(a.iban)}, ` : ''}as of {nice(a.asOf)}</span></td>
+              <td><label className="check"><input type="checkbox" checked={a.counted} onChange={(e) => void edit('account.count', { account: a.id, on: e.target.checked })} />In total</label></td>
+              <td className="num">{a.balance == null ? <span className="soft">No balance in its files</span> : eur(a.balance)}</td>
+            </tr>
+          ))}</tbody></table>
+          <p className="small soft hint">Take an account out of the total if you already track it as Tagesgeld, or it would count twice.</p>
+        </section>
+      )}
+      <section className="panel">
+        <header><h2>Your name</h2></header>
+        <p>Transfers between accounts in this name are neither spending nor income. It is read from your statements.</p>
+        <p className="plan">{names.map((n, i) => <span key={n}><Edit kind="text" value={n} optional label="Your name" save={(v) => send('PUT', '/names', { names: names.map((x, j) => (j === i ? v ?? '' : x)) })} /> </span>)}<Edit key={names.length} kind="text" value={null} optional empty={names.length ? 'Add another spelling' : 'Add your name'} label="Your name" save={(v) => send('PUT', '/names', { names: [...names, v ?? ''] })} /></p>
+      </section>
+      <section className="panel">
+        <header><h2>Categories</h2></header>
+        <table className="list"><tbody>{spending.categories.map((c) => (
+          <tr key={c}><td className="wrap"><Edit kind="text" value={c} label="Category" save={(to) => edit('category.rename', { name: c, to })} /></td>
+            <td className="num soft">{plural(Object.values(spending.stores).filter((s) => s.category === c).length, 'store')}</td>
+            <td className="num"><button type="button" className="link" aria-label={`Remove ${c}`} onClick={() => void edit('category.remove', { name: c })}>Remove</button></td></tr>
+        ))}</tbody></table>
+      </section>
+      {passwordLogin && <button type="button" className="btn alt" onClick={signOut}>Sign out</button>}
+    </>
+  )
+}

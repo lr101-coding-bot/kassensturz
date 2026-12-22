@@ -1,0 +1,53 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Stack
+Runs as one Docker container on the user's own server (confirmed). TypeScript on Node (Hono, built-in SQLite), React frontend built with Vite.
+
+## Users
+One person in Germany with accounts at several banks, checking their own money every now and then on laptop or phone. (Single user is inferred, not confirmed.)
+
+## Product Purpose
+Answer "where did my money go, by store?" and "what do I own right now?" without keeping numbers up to date by hand. Bank statements arrive in a Nextcloud folder; Refresh reads the new ones.
+
+## Positioning
+Spending is organised by store (Aldi, Amazon), not by category. Categories are groups of stores the user makes afterwards.
+
+## Capabilities and Constraints
+- One parser per bank and format (PDF, Excel, CSV); adding a bank means adding one parser. First: DKB. Next: Sparda, ING (two bank accounts plus depot).
+- Source: one Nextcloud folder. A Refresh button imports only files not seen before.
+- Views by month, year and lifetime.
+- Portfolio: number of shares per ETF plus Sparplan; value calculated from market prices.
+- Tagesgeld: interest rate, Sparplan and deposits; balance calculated from the rate. The bank can be switched every few months, keeping history.
+- Manual one-off corrections for portfolio and Tagesgeld.
+- Money received from other people counts as income (confirmed).
+- Transfers between own accounts are neither spending nor income.
+- ETF Sparplan: estimate fractional shares at the day price, mark as estimated, replace when an ING statement arrives (confirmed).
+- Cash withdrawals count as spending under a store called Cash; ATM fees are listed separately as bank fees (confirmed).
+- English UI, German bank terms kept, amounts formatted 1.234,56 € (confirmed).
+- Overview: key figures first, then all money together as a stacked chart (bank accounts, Tagesgeld, portfolio), then spending (confirmed).
+- A store opens its own page; only categories and regular bills unfold in the table (confirmed).
+- Period, grouping and search are small and sit beside what they change (confirmed).
+- Spending dashboard: Pace, tiles and calendar under each other on phones, tiled on desktop. "By category" turns the tiles into categories and folds the table (confirmed).
+- Every number in Portfolio and Tagesgeld that is not calculated is changed by clicking it (confirmed).
+- Branches, places and spellings of a store are one store (confirmed).
+- Login by the Traefik single sign-on, no password in the app (confirmed).
+- Prices from Yahoo Finance: chosen by default, not confirmed.
+
+## Brand Commitments
+- No blue (the user rejected it). Yellow is the chosen main colour (confirmed).
+- Light and dark mode; follows the system until switched by hand.
+
+## Evidence on Hand
+One real DKB statement, kept outside the repo. All demo figures are synthetic; ETF prices are real.
+
+## Product Principles
+1. The store comes first; categories follow.
+2. Calculate instead of asking; let the user correct the result.
+3. Every number can be traced to a statement or a stated assumption.
+4. A statement that does not add up is reported, never silently imported.

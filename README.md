@@ -1,0 +1,56 @@
+# Kassensturz
+
+Where did my money go, store by store, and what do I own right now? Reads bank statements from a Nextcloud folder or by upload, follows ETF prices, and calculates Tagesgeld interest.
+
+## Run it
+
+The image is `ghcr.io/lr101-coding-bot/kassensturz:latest`, built from `main` by GitHub Actions.
+
+```sh
+cp .env.example .env      # set DOMAIN
+mkdir data                # must belong to user id 1000
+docker compose up -d
+```
+
+`compose.yaml` expects a Traefik that signs people in with a middleware (`SSO_MIDDLEWARE`). The app then has no password of its own (`AUTH=proxy`) and publishes no port, because whoever reaches it directly is let in. Everyone the middleware admits sees the same data, so limit it to the people who should.
+
+Without such a proxy, set `APP_PASSWORD` (at least 12 characters) instead of `AUTH=proxy`, and the app asks for it.
+
+Everything is in one SQLite file, `data/kassensturz.db`. Back up that folder. It holds your bookings and, if you connect Nextcloud in the app, its app password.
+
+## Statements
+
+| File | Status |
+| --- | --- |
+| DKB, PDF | Tested with a real statement |
+| Any bank, CSV or Excel (.xlsx) with column titles | Tested with made-up files in the layouts of ING, Sparda/Volksbank and DKB, not yet with real exports |
+| ING and Sparda, PDF; ING depot | Not yet. A sample of each is needed to write the parser |
+
+If a file has balances, opening balance plus all bookings must give the closing balance, or nothing from it is used. Files may overlap: each booking counts once.
+
+**Add a bank:** write a `StatementParser` (`src/parsers/types.ts`), list it in `src/parsers/index.ts` before the general one, and add a test like those in `test/parsers.test.ts`. For CSV or Excel it is usually enough to add a column title in `src/parsers/table.ts`.
+
+## All money together
+
+The overview adds up bank accounts, Tagesgeld and portfolio for each day. Bank accounts need a balance in the statement and stay at the last known one until the next statement. If an account is also kept under Tagesgeld, take it out of the total on the Statements page, or it counts twice. The averages use the last twelve months that statements cover completely.
+
+## Stores
+
+`src/stores/brands.ts` lists about 200 known stores with the patterns that identify them. For all others, `src/stores/identify.ts` removes branch numbers, streets, places, company forms and thanks, so `CAFE BLEU GMBH 0042//KARLSRUHE/DE` and `SumUp *Cafe Bleu` become one store. What is still split can be merged in the app: open the store and enter the other one's name. That also applies to later statements.
+
+## Outside services
+
+- **Yahoo Finance** for ETF prices, every three hours. It gets only the ISIN, ticker or fund name. This is not an official interface and may change; another source needs only the two functions of `PriceSource` in `src/server/prices.ts`.
+- **Your Nextcloud**, read only.
+
+## Develop
+
+Node 24 or newer.
+
+```sh
+npm install
+npm run dev      # http://127.0.0.1:5173 with made-up data
+npm test
+npm run check    # types
+scripts/dev/preview.sh start --slug my-slug
+```

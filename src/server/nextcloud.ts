@@ -1,0 +1,69 @@
+import { UserError } from './errors.ts'
+
+export interface Connection { url: string; user: string; password: string; folder: string }
+export interface RemoteFile { path: string; name: string; etag: string }
+
+export const MAX_BYTES = 20 * 1024 * 1024
+const READABLE = /\.(pdf|csv|xlsx?|txt)$/i
+
+const unxml = (s: string) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
+  dec ? String.fromCodePoint(+dec) : hex ? String.fromCodePoint(parseInt(hex, 16)) : ({ quot: '"', amp: '&', lt: '<', gt: '>', apos: "'" } as Record<string, string>)[name] ?? all)
+const tag = (xml: string, name: string) => xml.match(new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, 'i'))?.[1]
+
+export class Nextcloud {
+  readonly #root: URL
+  readonly #auth: string
+  constructor(c: Connection) {
+    const base = c.url.replace(/\/+$/, '').replace(/\/(?:index\.php|apps|remote\.php)(?:\/.*)?$/, '')
+    const folder = c.folder.split('/').filter(Boolean).map((p) => encodeURIComponent(p) + '/').join('')
+    this.#root = new URL(`${base}/remote.php/dav/files/${encodeURIComponent(c.user)}/${folder}`)
+    this.#auth = 'Basic ' + Buffer.from(`${c.user}:${c.password}`).toString('base64')
+  }
+
+  async #request(url: URL, init: RequestInit) {
+    let res: Response
+    try {
+      // Following a redirect could hand the password to another server.
+      res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { ...init.headers, Authorization: this.#auth } })
+    } catch {
+      throw new UserError(`Nextcloud at ${url.host} cannot be reached.`)
+    }
+    if (res.status === 401) throw new UserError('Nextcloud refused the user name or app password.')
+    if (res.status === 404) throw new UserError('This folder does not exist in Nextcloud.')
+    if (!res.ok) throw new UserError(`Nextcloud answered with an error (${res.status}).`)
+    return res
+  }
+
+  /** All statement files in the folder and up to four levels below it. */
+  async list(): Promise<RemoteFile[]> {
+    const files: RemoteFile[] = []
+    const walk = async (url: URL, depth: number) => {
+      const res = await this.#request(url, {
+        method: 'PROPFIND', headers: { Depth: '1', 'Content-Type': 'application/xml' },
+        body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>',
+      })
+      const xml = await res.text()
+      for (const [, item] of xml.matchAll(/<(?:[\w-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi)) {
+        const child = new URL(unxml(tag(item, 'href') ?? ''), url)
+        // Never leave the chosen folder, whatever the server lists.
+        if (child.origin !== this.#root.origin || !child.pathname.startsWith(this.#root.pathname)) continue
+        if (/<(?:[\w-]+:)?collection\b/i.test(item)) {
+          if (child.pathname !== url.pathname && depth < 4) await walk(child, depth + 1)
+        } else {
+          const name = decodeURIComponent(child.pathname.split('/').at(-1)!)
+          if (READABLE.test(name) && !name.startsWith('.')) files.push({ path: child.pathname, name, etag: unxml(tag(item, 'getetag') ?? '') })
+        }
+      }
+    }
+    await walk(this.#root, 0)
+    return files
+  }
+
+  async download(path: string): Promise<Uint8Array> {
+    const res = await this.#request(new URL(path, this.#root), { method: 'GET' })
+    if (Number(res.headers.get('content-length')) > MAX_BYTES) throw new UserError('The file is larger than 20 MB.')
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    if (bytes.length > MAX_BYTES) throw new UserError('The file is larger than 20 MB.')
+    return bytes
+  }
+}
