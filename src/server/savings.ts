@@ -1,11 +1,12 @@
 import { addDays, daysBetween, nextDay } from '../shared/dates.ts'
 import type { Phase, Savings, SavingsLine, Spending, Track } from '../shared/types.ts'
 import { sameBank } from '../stores/fold.ts'
-import { gone, loadAccounts, trackPlace, type Held } from './accounts.ts'
+import { gone, loadAccounts, trackPlace, type Arrival, type Held } from './accounts.ts'
 import type { Db } from './db.ts'
+import { changedTransfers, type Changed, type Linked } from './lines.ts'
 import { ACCOUNT, loadSpending } from './spending.ts'
 
-export interface Move { id: number; date: string; kind: 'in' | 'out' | 'set'; cents: number; note: string; linked?: boolean }
+export interface Move { id: number; date: string; kind: 'in' | 'out' | 'set'; cents: number; note: string; linked?: Changed }
 export interface Plan { from: string; cents: number; day: number }
 
 const INTEREST = /zins|interest/i
@@ -82,8 +83,8 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
     if (isReal) {
       for (const a of joined) for (const b of a.bookings) if (b.date === d) {
         const interest = b.cents > 0 && INTEREST.test(`${b.kind} ${b.name} ${b.text}`)
-        if (interest) { earn(b.cents - counted, d); accrued = counted = 0 }
-        push({ date: d, cents: b.cents, note: interest ? `Interest, ${a.bank}` : b.name || b.kind || 'Booking', kind: 'transfer' })
+        if (interest && !b.skipped) { earn(b.cents - counted, d); accrued = counted = 0 }
+        push({ date: d, cents: b.cents, note: interest ? `Interest, ${a.bank}` : b.name || b.kind || 'Booking', kind: 'transfer', ...marks(b) })
       }
       balance = real(d)
     } else {
@@ -96,8 +97,8 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
     for (const m of all) if (m.date === d && (!isReal || late.has(m))) {
       const change = m.kind === 'set' ? m.cents - balance : m.kind === 'in' ? m.cents : -m.cents
       // On covered days the balance above has it already.
-      if (!isReal) balance += change
-      push(m.linked ? { date: d, cents: change, note: m.note, kind: 'transfer' } : { id: m.id, date: d, cents: change, note: m.note, kind: m.kind === 'set' ? 'set' : 'move' })
+      if (!isReal && !m.linked?.skipped) balance += change
+      push(m.linked ? { date: d, cents: change, note: m.note, kind: 'transfer', ...marks(m.linked) } : { id: m.id, date: d, cents: change, note: m.note, ...(m.kind === 'set' ? { kind: 'set', total: m.cents } : { kind: 'move' }) })
     }
     byDay.set(d, balance)
     // With the day before it, a deposit is a step in the chart and no slope.
@@ -118,16 +119,39 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
   return { ...result, balance, accrued: Math.round(accrued), interestThisYear: Math.round(year), interestTotal: Math.round(total), log: log.reverse() }
 }
 
-const asMove = (m: { date: string; cents: number; name: string }): Move => ({ id: 0, date: m.date, kind: m.cents > 0 ? 'in' : 'out', cents: Math.abs(m.cents), note: m.name, linked: true })
+const marks = ({ line, edited, skipped }: Changed) => ({ line, edited, skipped })
+const asMove = (m: Arrival): Move => ({ id: 0, date: m.date, kind: m.cents > 0 ? 'in' : 'out', cents: Math.abs(m.cents), note: m.name, linked: m })
 
 /** The next free number for a track */
 export const newTrack = (db: Db): number => 1 + (db.get(`SELECT MAX(track) AS n FROM (SELECT track FROM phases UNION SELECT track FROM moves UNION SELECT track FROM savings_plans UNION SELECT track FROM savings_accounts)`)!.n ?? 0)
 
+/**
+ * One name often covers transfers in both directions and with several accounts. So a withdrawal may be booked to an
+ * account that never had the money. It then comes from another one that had it, or is not counted until the user says so.
+ */
 export function loadSavings(db: Db, today: string, spending: Spending = loadSpending(db)) {
+  const transfers = changedTransfers(db, spending.transfers)
+  let result = follow(db, today, transfers)
+  for (let left = 20; left > 0; left--) {
+    const { runs, held } = result
+    const isIn = (place: string | null, run: (typeof runs)[number]) => place === run.place || run.accounts.some((id) => place === `account:${id}`)
+    const wrong = transfers.find((t) => !t.arrived && !t.skipped && !t.sure && runs.some((r) => isIn(t.from, r) && r.savedOn(t.date) < -t.cents / 2 && r.log.some((l) => l.line === t.line)))
+    if (!wrong) break
+    const settled = (track: number) => held.some((a) => a.track === track && a.valueOn && a.first <= wrong.seen && wrong.seen < a.end)
+    const giver = runs.filter((r) => !isIn(wrong.from, r) && !isIn(wrong.to, r) && r.savedOn(wrong.date) >= wrong.cents && !settled(r.id)).sort((a, b) => a.savedOn(wrong.date) - b.savedOn(wrong.date))[0]
+    if (giver) wrong.from = giver.place
+    else wrong.skipped = 'missing'
+    result = follow(db, today, transfers)
+  }
+  const { runs, ...rest } = result
+  return rest
+}
+
+function follow(db: Db, today: string, all: Linked[]) {
   const phases = db.all<Phase & { track: number }>('SELECT id, track, bank, rate, from_date AS "from", until_date AS until FROM phases ORDER BY from_date')
   const moves = db.all<Move & { track: number }>('SELECT * FROM moves ORDER BY date, id')
   const plans = db.all<Plan & { track: number }>('SELECT track, from_date AS "from", cents, day FROM savings_plans ORDER BY from_date')
-  const held = loadAccounts(db, today, spending.transfers, phases)
+  const held = loadAccounts(db, today, all, phases)
   const periods = db.all(`SELECT ${ACCOUNT} AS account, f.from_date, f.to_date FROM files f WHERE f.error IS NULL AND f.depot IS NULL`)
   const ids = [...new Set([...phases, ...moves, ...plans.filter((p) => p.cents), ...held].map((x) => x.track).filter((t) => t != null))].sort((a, b) => a - b)
   let linked = false
@@ -145,17 +169,18 @@ export function loadSavings(db: Db, today: string, spending: Spending = loadSpen
       const before = a.valueOn!, dropped = a.arrivals.filter((m) => m.date > a.end && !isNew(asMove(m)))
       if (!dropped.length) continue
       a.arrivals = a.arrivals.filter((m) => !dropped.includes(m))
-      a.since -= dropped.reduce((s, m) => s + m.cents, 0)
-      a.valueOn = (d) => before(d) - dropped.reduce((s, m) => s + (m.date <= d ? m.cents : 0), 0)
+      const counted = dropped.filter((m) => !m.skipped)
+      a.since -= counted.reduce((s, m) => s + m.cents, 0)
+      a.valueOn = (d) => before(d) - counted.reduce((s, m) => s + (m.date <= d ? m.cents : 0), 0)
     }
     // Transfers around and after the last statement of an account are among its arrivals.
     const main = joined.filter((a) => !gone(a, today)).map((a) => a.end).sort().at(-1)
-    const transfers = spending.transfers.filter((t) => (t.to === place || t.from === place) && !(main && t.date > addDays(main, -5)))
-      .map((t) => asMove({ date: t.date, cents: t.to === place ? t.cents : -t.cents, name: t.name })).filter(isNew)
+    const transfers = all.filter((t) => (t.to === place || t.from === place) && !(main && t.seen > addDays(main, -5)))
+      .map((t) => asMove({ ...t, cents: t.to === place ? t.cents : -t.cents })).filter(isNew)
 
     const isHere = (p: string | null) => p === place || joined.some((a) => p === `account:${a.id}`)
-    const crossing = spending.transfers.filter((t) => isHere(t.to) !== isHere(t.from) && !joined.some((a) => a.id === t.account))
-    const givers = new Set(crossing.map((t) => t.account)), months = new Set(crossing.filter((t) => isHere(t.to)).map((t) => t.date.slice(0, 7)))
+    const crossing = all.filter((t) => isHere(t.to) !== isHere(t.from) && !joined.some((a) => a.id === t.account))
+    const givers = new Set(crossing.map((t) => t.account)), months = new Set(crossing.filter((t) => isHere(t.to)).map((t) => t.seen.slice(0, 7)))
     linked ||= crossing.length > 0
     const covers = periods.filter((f) => givers.has(f.account))
     // Periods read from a list of bookings start with the first of them, which may be a few days late.
@@ -172,5 +197,5 @@ export function loadSavings(db: Db, today: string, spending: Spending = loadSpen
     history: [...new Set(runs.flatMap((t) => t.days))].sort().map((date) => ({ date, balance: savedOn(date), parts: runs.map((t) => t.savedOn(date)) })),
     linked, tooOld: sum((t) => t.tooOld), replaced: sum((t) => t.replaced),
   }
-  return { ...savings, savedOn, held }
+  return { ...savings, savedOn, held, runs }
 }

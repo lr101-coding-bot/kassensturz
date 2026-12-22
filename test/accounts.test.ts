@@ -110,12 +110,87 @@ test('imported banks keep their own balance and rate, also while a new bank begi
   assert.deepEqual([s.savings.tracks.map((t) => [t.bank, t.accounts.length]), on(s, '2026-02-10')[1]], [[['Sparda', 1], ['Bank Neu', 2]], 100000 + 500000], 'one after the other: DKB follows VW Bank')
 })
 
+test('a withdrawal comes from the account that had the money, not from the new bank of the same name', async () => {
+  const { add, edit } = start()
+  // One name for both: money back from the old Tagesgeld, whose last statement does not show it yet, and on to the new one
+  await add(A, 'DKB', [row('01.02.2026', 'Einzahlung', '100,00', '100,00'), row('04.03.2026', 'Erika Muster', '5000,00', '5.100,00'), row('06.03.2026', 'Erika Muster', '-4900,00', '200,00')])
+  await add(B, 'VW Bank', [row('10.01.2026', 'Einzahlung', '5000,00', '5.000,00'), row('28.02.2026', 'Zinsen', '0,00', '5.000,00')])
+  await edit('phase.add', { bank: 'Bank Neu', rate: 0, from: '2026-03-02' })
+  await edit('account.kind', { account: B, kind: 'savings' })
+  const s = (await edit('transfer.route', { account: A, name: 'x', target: 'savings' })).state
+  assert.deepEqual(s.savings.tracks.map((t) => [t.bank, t.balance]), [['Bank Neu', 490000], ['VW Bank', 0]])
+  assert.ok(s.savings.history.every((h) => h.parts.every((p) => p >= 0)))
+})
+
+test('a transfer that the Tagesgeld statement would have to show does not count on top of it', async () => {
+  const { add, edit } = start()
+  // The Tagesgeld left on 20.02.; what arrived on 02.03. came from elsewhere, and the statement goes on to 06.03.
+  await add(B, 'VW Bank', [row('10.01.2026', 'Einzahlung', '5007,00', '5.007,00'), row('20.02.2026', 'An Erika', '-5007,00', '0,00'), row('06.03.2026', 'Zinsen', '3,00', '3,00')])
+  await add(A, 'DKB', [row('01.02.2026', 'Einzahlung', '100,00', '100,00'), row('02.03.2026', 'Erika Muster', '5000,00', '5.100,00'), row('07.03.2026', 'Erika Muster', '-40,00', '5.060,00')])
+  await edit('account.kind', { account: B, kind: 'savings' })
+  const s = (await edit('transfer.route', { account: A, name: 'x', target: 'savings' })).state
+  assert.deepEqual([s.savings.balance, s.savings.log.map((l) => l.cents)], [4300, [4000, 300, -500700, 500700]])
+})
+
+test('lines from statements can be changed, left out and brought back', async () => {
+  const { add, edit, send } = start()
+  await add(B, 'VW Bank', [row('10.01.2026', 'Einzahlung', '5000,00', '5.000,00'), row('20.02.2026', 'Auszahlung', '-1000,00', '4.000,00'), row('20.02.2026', 'Auszahlung', '-1000,00', '3.000,00')])
+  let s = (await edit('account.kind', { account: B, kind: 'savings' })).state
+  assert.equal(s.savings.balance, 300000)
+  const [second, first] = s.savings.log, set = async (line: string, field: string, value?: unknown) => (await edit('line.set', { line, field, value }))
+  assert.notEqual(first.line, second.line, 'two equal bookings are two lines')
+  s = (await set(second.line!, 'skip', true)).state
+  assert.deepEqual([s.savings.balance, on(s, '2026-02-19')[1], s.savings.log[0].skipped, s.savings.log.length], [400000, 500000, 'you', 3])
+  s = (await set(second.line!, 'skip', false)).state
+  s = (await set(first.line!, 'cents', 900.5)).state
+  assert.deepEqual([s.savings.balance, s.savings.log[1].cents, s.savings.log[1].edited], [309950, -90050, true])
+  s = (await set(first.line!, 'date', '2026-02-10')).state
+  assert.deepEqual([on(s, '2026-02-09')[1], on(s, '2026-02-10')[1], on(s, '2026-02-20')[1]], [500000, 409950, 309950])
+  s = (await send('/undo')).state
+  assert.equal(on(s, '2026-02-10')[1], 500000)
+  s = (await set(first.line!, 'reset')).state
+  assert.deepEqual([s.savings.balance, s.savings.log[1].edited], [300000, false])
+  assert.match((await set('booking|x|1', 'skip', true)).error, /no longer exists/)
+  assert.match((await set(first.line!, 'date', '2027-01-01')).error, /future/)
+  assert.equal(s.wealth.accounts[0].files, 1)
+})
+
+test('a withdrawal that no account had the money for is shown, but not counted until the user says so', async () => {
+  const { add, edit } = start()
+  await edit('phase.add', { bank: 'Bank Neu', rate: 0, from: '2026-03-01' })
+  await add(A, 'DKB', [row('01.02.2026', 'Einzahlung', '100,00', '100,00'), row('04.03.2026', 'Erika Muster', '5000,00', '5.100,00'), row('06.03.2026', 'Erika Muster', '-300,00', '4.800,00')])
+  let s = (await edit('transfer.route', { account: A, name: 'x', target: 'savings' })).state
+  assert.deepEqual([s.savings.balance, s.savings.log.map((l) => [l.cents, l.skipped])], [30000, [[30000, null], [-500000, 'missing']]])
+  s = (await edit('line.set', { line: s.savings.log[1].line, field: 'skip', value: false })).state
+  assert.equal(s.savings.balance, -470000)
+})
+
+test('a Tagesgeld balance can be corrected for a day in the past', async () => {
+  const { add, edit } = start()
+  await edit('phase.add', { bank: 'Bank Neu', rate: 0, from: '2026-01-01' })
+  await edit('move.add', { kind: 'in', amount: 1000, date: '2026-01-01' })
+  await edit('move.add', { kind: 'out', amount: 400, date: '2026-03-01' })
+  let r = await edit('savings.balance', { value: 1500, date: '2026-02-01' })
+  assert.match(r.message, /on 01\.02\.2026/)
+  assert.deepEqual([on(r.state, '2026-01-31')[1], on(r.state, '2026-02-01')[1], r.state.savings.balance], [100000, 150000, 110000])
+  const line = r.state.savings.log.find((l) => l.kind === 'set')!
+  assert.deepEqual([line.cents, line.total], [50000, 150000])
+  r = await edit('move.set', { id: line.id, field: 'cents', value: 1200 })
+  assert.equal(r.state.savings.balance, 80000)
+  assert.match((await edit('savings.balance', { value: 100, date: '2026-02-01' })).error, /later withdrawal/)
+  assert.match((await edit('savings.balance', { value: 100, date: '2026-03-11' })).error, /future/)
+  await add(B, 'ING', EXTRA)
+  const track = (await edit('account.kind', { account: B, kind: 'savings' })).state.savings.tracks.at(-1)!.id
+  assert.match((await edit('savings.balance', { track, value: 100, date: '2026-02-10' })).error, /Statements of ING cover 10\.02\.2026/)
+  assert.equal((await edit('savings.balance', { track, value: 100, date: '2026-03-02' })).state.savings.tracks.at(-1)!.balance, 10000)
+})
+
 test('the update gives older accounts at other banks a track of their own', () => {
   const dir = mkdtempSync(join(tmpdir(), 'kst-')), path = join(dir, 'k.db')
   try {
     const old = new Db(path)
     // Back to the tables of the released version
-    old.sql.exec(`DROP TABLE phases; DROP TABLE moves; DROP TABLE savings_plans; DROP TABLE savings_accounts;
+    old.sql.exec(`DROP TABLE line_edits; DROP TABLE phases; DROP TABLE moves; DROP TABLE savings_plans; DROP TABLE savings_accounts;
       CREATE TABLE phases (id INTEGER PRIMARY KEY, bank TEXT NOT NULL, rate REAL NOT NULL, from_date TEXT NOT NULL UNIQUE, until_date TEXT);
       CREATE TABLE moves (id INTEGER PRIMARY KEY, date TEXT NOT NULL, kind TEXT NOT NULL, cents INTEGER NOT NULL, note TEXT NOT NULL);
       CREATE TABLE savings_plans (from_date TEXT PRIMARY KEY, cents INTEGER NOT NULL, day INTEGER NOT NULL);

@@ -24,7 +24,7 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - Views by month, year and lifetime.
 - Portfolio: number of shares per ETF plus Sparplan; value calculated from market prices.
 - Tagesgeld: interest rate, Sparplan and deposits; balance calculated from the rate. The bank can be switched every few months, keeping history. Several accounts run at the same time (confirmed).
-- Manual one-off corrections for portfolio and Tagesgeld.
+- Manual one-off corrections for portfolio and Tagesgeld, for today or a day in the past. Lines read from statements can be changed or left out (confirmed).
 - Money received from other people counts as income (confirmed).
 - Transfers between own accounts are neither spending nor income.
 - ETF Sparplan: estimate fractional shares at the day price, mark as estimated, replace when an ING statement arrives (confirmed).

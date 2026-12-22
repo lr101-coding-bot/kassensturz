@@ -17,7 +17,9 @@ interface EditProps {
   optional?: boolean
   /** Offered while typing a text */
   suggest?: string[]
-  save: (value: Value) => Promise<string | null>
+  /** Today, for a value that can also be corrected for an earlier day */
+  dated?: string
+  save: (value: Value, date?: string) => Promise<string | null>
 }
 
 const shown = (kind: Kind, value: Value, digits: number) =>
@@ -27,7 +29,8 @@ const draftOf = (kind: Kind, value: Value, digits: number) =>
   value == null ? '' : kind === 'euro' ? dec((value as number) / 100) : kind === 'number' ? dec(value as number, digits, 6) : kind === 'percent' ? dec(value as number) : String(value)
 
 /** A value that turns into a field when clicked. Enter or leaving the field saves, Escape does not. */
-export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, suggest, save }: EditProps) {
+export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, suggest, dated, save }: EditProps) {
+  const [day, setDay] = useState(dated ?? '')
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState('')
   const busy = useRef(false)
@@ -36,10 +39,10 @@ export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, 
   const list = useId()
   useEffect(() => { if (draft === null && refocus.current) { refocus.current = false; button.current?.focus() } }, [draft])
 
-  const close = (focus: boolean) => { refocus.current = focus; setDraft(null); setError('') }
+  const close = (focus: boolean) => { refocus.current = focus; setDraft(null); setError(''); setDay(dated ?? '') }
   const commit = async (focus: boolean) => {
     if (busy.current || draft === null) return
-    if (draft === draftOf(kind, value, digits)) return close(focus)
+    if (draft === draftOf(kind, value, digits) && day === (dated ?? '')) return close(focus)
     let next: Value = draft.trim()
     if (!next) {
       if (!optional) return setError('Enter a value, or press Escape to keep the old one.')
@@ -48,8 +51,9 @@ export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, 
       next = parseNumber(draft)
       if (Number.isNaN(next)) return setError(`Enter a number, for example ${kind === 'day' ? '15' : kind === 'percent' ? '2,75' : '1.250,50'}.`)
     }
+    if (dated && !day) return setError('Choose the day this was true.')
     busy.current = true
-    const problem = await save(next)
+    const problem = await save(next, day || undefined)
     busy.current = false
     if (problem) setError(problem)
     else close(focus)
@@ -63,16 +67,16 @@ export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, 
     )
   }
   return (
-    <span className="editing">
+    <span className="editing" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) void commit(false) }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(true) } else if (e.key === 'Escape') { e.stopPropagation(); close(true) } }}>
       <input
         autoFocus list={suggest?.length ? list : undefined} aria-label={label} aria-invalid={!!error} value={draft}
         type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'text' || kind === 'date' ? undefined : kind === 'day' ? 'numeric' : 'decimal'}
         style={kind === 'date' ? undefined : { width: `${Math.max(kind === 'text' ? 16 : 6, draft.length + 3)}ch` }}
         onFocus={(e) => { if (kind !== 'date') e.target.select() }}
         onChange={(e) => { setDraft(e.target.value); setError('') }}
-        onBlur={() => commit(false)}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(true) } else if (e.key === 'Escape') { e.stopPropagation(); close(true) } }}
       />
+      {dated && <label className="on-day small soft">on <input type="date" aria-label={`Day for ${label}`} value={day} max={dated} onChange={(e) => { setDay(e.target.value); setError('') }} /></label>}
       {!!suggest?.length && <datalist id={list}>{suggest.map((s) => <option key={s} value={s} />)}</datalist>}
       {error && <span className="err" role="alert">{error}</span>}
     </span>

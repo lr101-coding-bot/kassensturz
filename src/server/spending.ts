@@ -52,7 +52,7 @@ function pair(own: Moved[], maybe: Maybe[], routes: Map<string, Place>, savings:
   const used = new Set<object>()
   const nearest = <T extends { date: string; account: string }>(list: T[] | undefined, m: Moved, days: number) => {
     const target = routes.get(`${m.account}|${keyOf(m.name)}`)
-    return list?.filter((o) => !used.has(o) && o.account !== m.account && Math.abs(daysBetween(m.date, o.date)) <= days && (!target || target === `account:${o.account}` || (target === 'savings' && savings.has(o.account))))
+    return list?.filter((o) => !used.has(o) && o.account !== m.account && Math.abs(daysBetween(m.date, o.date)) <= days && (!target || target === `account:${o.account}` || (target.startsWith('savings') && savings.has(o.account))))
       .sort((a, b) => Math.abs(daysBetween(m.date, a.date)) - Math.abs(daysBetween(m.date, b.date)))[0]
   }
   const joined: Transfer[] = []

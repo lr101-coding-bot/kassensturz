@@ -18,7 +18,7 @@ export function PortfolioView() {
   const [form, setForm] = useState<'etf' | 'trade' | null>(null)
   const [all, setAll] = useState(false)
   const value = sum(etfs, worth), paid = sum(etfs, (e) => e.paidCents), plan = sum(etfs, (e) => e.planCents)
-  const set = (e: Etf, field: string) => (v: unknown) => edit('etf.set', { id: e.id, field, value: v })
+  const set = (e: Etf, field: string) => (v: unknown, date?: string) => edit('etf.set', { id: e.id, field, value: v, date })
   const close = async (work: Promise<string | null>) => { const problem = await work; if (!problem) setForm(null); return problem }
 
   const addForm = (
@@ -46,10 +46,10 @@ export function PortfolioView() {
 
   const banks = [...new Set([...wealth.accounts.map((a) => a.bank), ...savings.tracks.flatMap((t) => t.phases.map((p) => p.bank))])]
   const cells = (e: Etf) => ({
-    shares: <><Edit kind="number" digits={3} value={e.shares} label={`Shares of ${e.name}`} save={set(e, 'shares')} />{e.estimated > 0.00005 && <span className="est block">{dec(e.estimated, 3)} estimated</span>}</>,
+    shares: <><Edit kind="number" digits={3} value={e.shares} label={`Shares of ${e.name}`} dated={today} save={set(e, 'shares')} />{e.estimated > 0.00005 && <span className="est block">{dec(e.estimated, 3)} estimated</span>}</>,
     price: <><Edit kind="euro" value={e.price == null ? null : Math.round(e.price * 100)} label={`Price of ${e.name}`} save={set(e, 'price')} />{e.priceDate && <span className="small soft block">{e.manualPrice ? 'entered by you' : e.priceDate === today ? 'today' : nice(e.priceDate)}</span>}</>,
     value: <b>{e.price == null ? '–' : eur(worth(e))}</b>,
-    paid: <Edit kind="euro" value={e.paidCents} label={`Paid in for ${e.name}`} save={set(e, 'paid')} />,
+    paid: <Edit kind="euro" value={e.paidCents} label={`Paid in for ${e.name}`} dated={today} save={set(e, 'paid')} />,
     gain: e.price == null ? '–' : <Gain value={worth(e)} paid={e.paidCents} />,
     plan: <Edit kind="euro" value={e.planCents} label={`Sparplan for ${e.name}`} save={set(e, 'plan')} />,
     day: <><Edit kind="day" value={e.planDay} label={`Sparplan day for ${e.name}`} save={set(e, 'day')} />{e.planCents > 0 && <span className="small soft block">next {nice(e.planNext)}</span>}</>,
@@ -77,7 +77,7 @@ export function PortfolioView() {
       <section className="panel">
         <header><h2>What you own</h2><button type="button" className="btn alt" aria-expanded={form === 'etf'} onClick={() => setForm(form === 'etf' ? null : 'etf')}>Add an ETF or share</button></header>
         {form === 'etf' && addForm}
-        <p className="small soft tip-line">Click any underlined number to change it.</p>
+        <p className="small soft tip-line">Click any underlined number to change it. Shares and paid in can also be corrected for an earlier day.</p>
         {narrow ? etfs.map((e) => {
           const c = cells(e)
           return <div key={e.id} className="holding">{title(e)}<dl>{keys.map((k) => <div key={k}><dt>{labels[k]}</dt><dd>{c[k]}</dd></div>)}</dl>{remove(e)}</div>

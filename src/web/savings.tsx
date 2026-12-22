@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { daysBetween } from '../shared/dates.ts'
-import type { Track } from '../shared/types.ts'
+import type { SavingsLine, Track } from '../shared/types.ts'
 import { sameBank } from '../stores/fold.ts'
 import { LineChart, StackChart } from './charts.tsx'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
@@ -49,7 +49,7 @@ export function SavingsView() {
     <>
       <h1>Tagesgeld</h1>
       <dl className="sum">
-        <div><dd>{one ? <Edit kind="euro" value={one.balance} label="Balance" save={(value) => edit('savings.balance', { track: one.id, value })} /> : eur(s.balance)}</dd><dt>{one ? `Balance, ${trackName(one)}` : 'All Tagesgeld'}</dt></div>
+        <div><dd>{one ? <Edit kind="euro" value={one.balance} label="Balance" dated={today} save={(value, date) => edit('savings.balance', { track: one.id, value, date })} /> : eur(s.balance)}</dd><dt>{one ? `Balance, ${trackName(one)}` : 'All Tagesgeld'}</dt></div>
         {one?.current && <div><dd><Edit kind="percent" value={one.current.rate} label="Interest rate" save={(value) => edit('phase.set', { id: one.current!.id, field: 'rate', value })} /></dd><dt>Interest a year</dt></div>}
         <div><dd>{eur(s.interestThisYear)}</dd><dt>Interest in {today.slice(0, 4)}</dt></div>
         {tracks.some((t) => t.current) && <div><dd>{eur(s.accrued)}</dd><dt>Earned, not paid out yet</dt></div>}
@@ -72,25 +72,21 @@ export function SavingsView() {
       <section className="panel">
         <header><h2>Movements</h2><button type="button" className="btn alt" aria-expanded={form === 'move'} onClick={() => toggle('move')}>Add a movement</button></header>
         {form === 'move' && (
-          <LineForm action="Add" submit={(f) => close(edit('move.add', { track: one ? one.id : Number(f.text('track')), kind: f.text('kind'), amount: f.number('amount', 'The amount'), date: f.text('date'), note: f.text('note') }))}>
+          <LineForm action="Add" submit={(f) => {
+            const track = one ? one.id : Number(f.text('track')), amount = f.number('amount', 'The amount'), date = f.text('date'), kind = f.text('kind')
+            return close(kind === 'set' ? edit('savings.balance', { track, value: amount, date }) : edit('move.add', { track, kind, amount, date, note: f.text('note') }))
+          }}>
             {!one && <Field label="Account"><select name="track">{sorted.map((t) => <option key={t.id} value={t.id}>{trackName(t)}</option>)}</select></Field>}
-            <Field label="Type"><select name="kind"><option value="in">Deposit</option><option value="out">Withdrawal</option></select></Field>
+            <Field label="Type"><select name="kind"><option value="in">Deposit</option><option value="out">Withdrawal</option><option value="set">Balance on that day</option></select></Field>
             <Field label="Amount (€)"><input name="amount" inputMode="decimal" placeholder="500,00" required autoFocus /></Field>
             <Field label="Date"><input name="date" type="date" defaultValue={today} max={today} required /></Field>
             <Field label="Note (optional)"><input name="note" maxLength={60} /></Field>
           </LineForm>
         )}
-        <p className="small soft tip-line">{s.linked ? `Deposits marked “from your statement” are real transfers. The Sparplan is only assumed for days your statements do not cover yet.${s.tooOld ? ` ${plural(s.tooOld, 'transfer')} from before the first entry here ${s.tooOld > 1 ? 'are' : 'is'} left out.` : ''}` : <>Your statements can fill this in: on the overview, open <a className="link" href="#overview">Between your accounts</a> and choose the Tagesgeld account.</>}</p>
+        <p className="small soft tip-line">{s.linked ? `Lines marked “from your statement” are real bookings. If one is wrong, change it or do not count it; your statement stays as it is. The Sparplan is only assumed for days your statements do not cover yet.${s.tooOld ? ` ${plural(s.tooOld, 'transfer')} from before the first entry here ${s.tooOld > 1 ? 'are' : 'is'} left out.` : ''}` : <>Your statements can fill this in: on the overview, open <a className="link" href="#overview">Between your accounts</a> and choose the Tagesgeld account.</>}</p>
         {s.replaced > 0 && <p className="small soft tip-line">{plural(s.replaced, 'entry', 'entries')} by hand {s.replaced > 1 ? 'are' : 'is'} not shown, because your statements cover {s.replaced > 1 ? 'those days' : 'that day'}.</p>}
         <div className="scroll"><table className="list stacked"><tbody>
-          {(all ? s.log : s.log.slice(0, 10)).map((l, i) => (
-            <tr key={l.id ? `m${l.id}` : `${l.date}${l.kind}${i}`}>
-              <td>{l.kind === 'move' ? <Edit kind="date" value={l.date} label="Date" save={(value) => edit('move.set', { id: l.id, field: 'date', value })} /> : nice(l.date)}</td>
-              <td className="wrap">{l.note}{l.kind === 'interest' && <span className="est"> calculated</span>}{l.kind === 'transfer' && <span className="soft small"> from your statement</span>}{!one && !l.note.endsWith(nameOf(l.track)) && <span className="small soft block">{nameOf(l.track)}</span>}</td>
-              <td className="num">{l.kind === 'move' ? <>{l.cents < 0 ? '−' : '+'}<Edit kind="euro" value={Math.abs(l.cents)} label={l.note} save={(value) => edit('move.set', { id: l.id, field: 'cents', value })} /></> : signed(l.cents)}</td>
-              <td className="num">{l.id != null && <button type="button" className="link" aria-label={`Remove ${l.note} of ${nice(l.date)}`} onClick={() => void edit('move.remove', { id: l.id })}>Remove</button>}</td>
-            </tr>
-          ))}
+          {(all ? s.log : s.log.slice(0, 10)).map((l, i) => <LogLine key={l.id ? `m${l.id}` : l.line ?? `${l.track}${l.date}${l.kind}${i}`} line={l} account={!one && !l.note.endsWith(nameOf(l.track)) ? nameOf(l.track) : null} />)}
         </tbody></table></div>
         {s.log.length > 10 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${s.log.length}`}</button>}
       </section>
@@ -98,10 +94,33 @@ export function SavingsView() {
   )
 }
 
-/** A rate that ends soon, or a bank that comes next */
+/** One movement. Everything but calculated interest and Sparplan can be changed. */
+function LogLine({ line: l, account }: { line: SavingsLine; account: string | null }) {
+  const { edit } = useApp()
+  const read = l.line != null, own = l.id != null, what = `${l.note} of ${nice(l.date)}`
+  const save = (field: string) => (value: unknown) => (read ? edit('line.set', { line: l.line, field, value }) : edit('move.set', { id: l.id, field, value }))
+  const act = (field: string, value?: boolean) => () => void edit('line.set', { line: l.line, field, value })
+  const fixed = (!read && !own) || !!l.skipped
+  return (
+    <tr className={l.skipped ? 'off' : undefined}>
+      <td>{fixed ? nice(l.date) : <Edit kind="date" value={l.date} label={`Date of ${l.note}`} save={save('date')} />}</td>
+      <td className="wrap">{l.note}{l.total != null && <> to <Edit kind="euro" value={l.total} label="Balance on that day" save={save('cents')} /></>}
+        {l.kind === 'interest' && <span className="est"> calculated</span>}{read && <span className="soft small"> from your statement{l.edited && ', changed by you'}</span>}
+        {l.skipped && <span className="small block why">{l.skipped === 'you' ? 'Not counted' : 'Not counted, because this account did not have that much. If another account sent it, choose that one under “Between your accounts” on the overview.'}</span>}
+        {account && <span className="small soft block">{account}</span>}</td>
+      <td className="num">{fixed || l.kind === 'set' ? <span className={l.skipped ? 'struck' : undefined}>{signed(l.cents)}</span> : <>{l.cents < 0 ? '−' : '+'}<Edit kind="euro" value={Math.abs(l.cents)} label={what} save={save('cents')} /></>}</td>
+      <td className="num">{own && <button type="button" className="link" aria-label={`Remove ${what}`} onClick={() => void edit('move.remove', { id: l.id })}>Remove</button>}
+        {read && <span className="line-acts">{l.edited && !l.skipped && <button type="button" className="link" aria-label={`Reset ${what}`} onClick={act('reset')}>Reset</button>}
+          {l.skipped ? <button type="button" className="link" aria-label={`Count ${what}`} onClick={act('skip', false)}>Count it</button> : <button type="button" className="link" aria-label={`Do not count ${what}`} onClick={act('skip', true)}>Don’t count</button>}</span>}</td>
+    </tr>
+  )
+}
+
+/** A balance below zero, a rate that ends soon, or a bank that comes next */
 function Notice({ track: t }: { track: Track }) {
   const { state: { today } } = useApp()
   const next = t.phases.find((p) => p.from > today), now = t.current, left = now?.until ? daysBetween(today, now.until) : null
+  if (t.balance < 0) return <div className="info">{trackName(t)} is below zero. Look under Movements for one that is wrong or missing: you can change it, not count it, or enter the balance of any day.</div>
   if (next) return <div className="info">{trackName(t)} moves to <b>{next.bank}</b> at {dec(next.rate)} % on {nice(next.from)}.</div>
   if (left == null || left >= 60 || !t.balance) return null
   return left < 0 ? <div className="info">Your rate at {now!.bank} ended on <b>{nice(now!.until!)}</b>. Enter the new rate, or switch the bank.</div>
@@ -110,7 +129,7 @@ function Notice({ track: t }: { track: Track }) {
 
 /** One account, or the banks one after the other that the same money was at */
 function TrackBlock({ track: t, color, open, toggle, children }: { track: Track; color: string | null; open: boolean; toggle: () => void; children: ReactNode }) {
-  const { state: { savings: { tracks }, wealth }, edit } = useApp()
+  const { state: { savings: { tracks }, wealth, today }, edit } = useApp()
   const accounts = wealth.accounts.filter((a) => a.track === t.id), others = tracks.filter((x) => x !== t)
   const set = (id: number, field: string) => (value: unknown) => edit('phase.set', { id, field, value })
   // An imported bank is listed by itself; only its rate is not in the statements.
@@ -122,7 +141,7 @@ function TrackBlock({ track: t, color, open, toggle, children }: { track: Track;
     <div className="track">
       <header>
         <h3>{color && <i style={{ background: color }} />}{trackName(t)}</h3>
-        <b className="num"><Edit kind="euro" value={t.balance} label={`Balance at ${trackName(t)}`} save={(value) => edit('savings.balance', { track: t.id, value })} /></b>
+        <b className="num"><Edit kind="euro" value={t.balance} label={`Balance at ${trackName(t)}`} dated={today} save={(value, date) => edit('savings.balance', { track: t.id, value, date })} /></b>
       </header>
       {accounts.map((a) => (
         <p key={a.id} className="small soft">{accounts.length > 1 || a.bank !== t.bank ? `${a.bank}: s` : 'S'}tatements up to {nice(a.asOf)}{a.balance == null && ', without a balance'}{a.since !== 0 && `, then ${signed(a.since)} moved ${a.since > 0 ? 'here' : 'away'}`}

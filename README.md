@@ -44,6 +44,7 @@ Put them in the same folder or upload them. The app reads Wertpapierabrechnungen
 - Shares times price must give the printed amount, or the file is refused.
 - A purchase replaces the Sparplan estimate for it, and the same purchase typed in. The same order in two files counts once.
 - A number of shares you entered, or one from a Depotauszug, holds on its day. Older purchases explain a part of it and add nothing.
+- Depots at several banks are one portfolio, also with the same ETF at two of them. A Depotauszug only sets the shares at its own bank.
 - A sale takes out the average price paid, not what you received for it. Gains already made are not shown.
 - The matching payment on the bank account is a transfer to the portfolio, not spending.
 
@@ -59,7 +60,9 @@ The overview adds up bank accounts, Tagesgeld and portfolio for each day. Bank a
 
 ## Tagesgeld
 
-Each Tagesgeld account has its own balance, rates and Sparplan, and several can run at the same time. An imported account marked as Tagesgeld is listed under “Banks and rates” by itself; only its rate has to be added. On days its statements cover, their balance, bookings and interest count. After the last statement the calculation goes on with the rate you entered.
+Each Tagesgeld account has its own balance, rates and Sparplan, and several can run at the same time. An imported account marked as Tagesgeld is listed under “Banks and rates” by itself; only its rate has to be added. On days its statements cover, their balance, bookings and interest count. After the last statement the calculation goes on with the rate you entered. A balance can be corrected for today or for any earlier day that no statement covers.
+
+Lines from statements can be changed or left out under “Movements”, for Tagesgeld only; the statement stays as it is, and a changed line can be reset. A transfer out of a Tagesgeld account does not count if that account’s own statement covers the day and does not show it. If the chosen account never had the money, another one that had it is used, or the line is shown as not counted.
 
 If the money of one account went on to another, choose “Moved on to …” there. Both are then the same money at one bank after the other: it leaves the first after its last statement, when the next one begins. “Count on its own” takes that back. “Switch bank or rate” does the same for a bank without statements.
 

@@ -10,10 +10,16 @@ type PriceOn = (date: string) => number
 /** Rounding of printed shares */
 const TINY = 0.0006
 
+/** Equal entries of two banks are two entries. A file that does not name its bank may be about either. */
+function perBank(same: Document[]): Document[][] {
+  const banks = [...new Set(same.map((r) => r.bank).filter((b) => b !== 'Depot'))]
+  return banks.length < 2 ? [same] : banks.map((b, i) => same.filter((r) => r.bank === b || (!i && r.bank === 'Depot')))
+}
+
 /** Entries of all depot documents, each counted once: the same order number, or as many equal ones as the fullest file has. */
 export function documents(db: Db): Map<string, Document[]> {
   const rows = db.all<Document>(`SELECT d.*, f.name AS source, f.bank FROM depot_entries d JOIN files f ON f.id = d.file WHERE f.error IS NULL ORDER BY d.date, d.type = 'holding', d.id`)
-  const kept = [...Map.groupBy(rows, (r) => `${r.isin}|${r.date}|${r.type}|${r.type === 'holding' ? r.bank : r.shares.toFixed(3)}`).values()].flatMap((same) => {
+  const kept = [...Map.groupBy(rows, (r) => `${r.isin}|${r.date}|${r.type}|${r.type === 'holding' ? r.bank : r.shares.toFixed(3)}`).values()].flatMap(perBank).flatMap((same) => {
     if (same[0].type === 'holding') return [same.at(-1)!]
     const numbered = [...new Map(same.filter((r) => r.ref).map((r) => [r.ref, r])).values()]
     const plain = [...Map.groupBy(same.filter((r) => !r.ref), (r) => r.file).values()].sort((a, b) => b.length - a.length)[0] ?? []
@@ -53,11 +59,24 @@ export function combine(manual: Trade[], docs: Document[], etf: number, priceOn:
   /** What is there now, and what it would be from the entries by hand alone */
   let have = 0, paid = 0, own = 0, ownPaid = 0
   const add = (t: Omit<Trade, 'etf' | 'estimated'> & { estimated?: boolean }) => { out.push({ etf, estimated: false, ...t }); have += t.shares; paid += t.cents }
+  // With depots at several banks, a document speaks only for its own. `loose` are shares entered by hand, which name no bank.
+  // A file that does not name its bank is taken for the first one.
+  const banks = [...new Set(docs.map((d) => d.bank).filter((b) => b !== 'Depot'))], several = banks.length > 1, at = new Map<string, number>()
+  let loose = 0
+  const bankOf = (d: Document) => (d.bank === 'Depot' ? banks[0] : d.bank)
+  const there = (d: Document) => at.get(bankOf(d)) ?? 0
+  const change = (d: Document, shares: number) => at.set(bankOf(d), there(d) + shares)
   const average = (shares: number) => (have > TINY ? Math.round((paid * shares) / have) : 0)
 
   for (const { d, t } of steps) {
     if (d?.type === 'holding') {
-      const diff = d.shares - have
+      let diff = d.shares - (several ? there(d) : have)
+      if (several) {
+        change(d, diff)
+        const known = Math.max(0, Math.min(loose, diff))
+        loose -= known
+        diff -= known
+      }
       if (Math.abs(diff) > TINY) {
         const price = d.cents != null && have <= TINY ? d.cents / d.shares / 100 : d.price || priceOn(d.date)
         add({ id: -d.id, date: d.date, shares: diff, cents: diff > 0 ? Math.round(diff * price * 100) : average(diff), kind: diff > 0 ? 'opening' : 'correction', source: d.source })
@@ -65,7 +84,13 @@ export function combine(manual: Trade[], docs: Document[], etf: number, priceOn:
     } else if (d) {
       const cost = d.cents ?? Math.round(Math.abs(d.shares) * priceOn(d.date) * 100)
       // More was sold than any document shows: the rest must have been there before.
-      if (d.shares < 0 && have + d.shares < -TINY) add({ id: -d.id - 0.5, date: d.date, shares: -d.shares - have, cents: Math.round((cost * (-d.shares - have)) / -d.shares), kind: 'opening', source: d.source })
+      const missing = -d.shares - (several ? there(d) + Math.max(0, loose) : have)
+      if (several) {
+        const fromLoose = d.shares < 0 ? Math.max(0, Math.min(loose, -d.shares - there(d))) : 0
+        loose -= fromLoose
+        change(d, d.shares + fromLoose + (d.shares < 0 ? Math.max(0, missing) : 0))
+      }
+      if (d.shares < 0 && missing > TINY) add({ id: -d.id - 0.5, date: d.date, shares: missing, cents: Math.round((cost * missing) / -d.shares), kind: 'opening', source: d.source })
       // Selling takes out the average price paid, so the gain on the remaining shares stays right.
       add({ id: -d.id, date: d.date, shares: d.shares, cents: d.shares < 0 ? average(d.shares) : cost, kind: d.type === 'moved' ? 'moved' : d.shares < 0 ? 'sell' : d.plan ? 'plan' : 'buy', source: d.source })
     } else if (t) {
@@ -74,7 +99,7 @@ export function combine(manual: Trade[], docs: Document[], etf: number, priceOn:
       if (doc) { own += t.estimated ? doc.shares : t.shares; ownPaid += t.estimated ? doc.cents ?? t.cents : t.cents; continue }
       own += t.shares
       ownPaid += t.cents
-      if (t.kind !== 'opening' && t.kind !== 'correction') { add(t); continue }
+      if (t.kind !== 'opening' && t.kind !== 'correction') { add(t); loose += t.shares; continue }
       if (t.total === 'paid' || (!t.total && t.shares === 0)) {
         // Only the amount paid was corrected.
         if (ownPaid !== paid) add({ ...t, cents: ownPaid - paid, adjusted: ownPaid - paid !== t.cents })
@@ -83,6 +108,7 @@ export function combine(manual: Trade[], docs: Document[], etf: number, priceOn:
       const diff = Math.max(own, 0) - have
       if (Math.abs(diff) <= TINY) continue
       const same = Math.abs(diff - t.shares) <= TINY
+      loose += diff
       add({ ...t, shares: same ? t.shares : diff, cents: same || t.kind === 'correction' ? t.cents : diff < 0 ? average(diff) : Math.max(0, ownPaid - paid), adjusted: !same })
     }
   }

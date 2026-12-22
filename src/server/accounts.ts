@@ -1,10 +1,13 @@
 import { addDays } from '../shared/dates.ts'
-import type { Account, Phase, Place, Transfer } from '../shared/types.ts'
+import type { Account, Phase, Place } from '../shared/types.ts'
 import { sameBank } from '../stores/fold.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { homePath } from './nextcloud.ts'
-import { ACCOUNT, bookings, type Booking } from './spending.ts'
+import { changedBookings, type Changed, type Line, type Linked } from './lines.ts'
+import { ACCOUNT, bookings } from './spending.ts'
+
+export type Arrival = Changed & { date: string; cents: number; name: string }
 
 /** An account together with what is needed to follow it day by day */
 export interface Held extends Account {
@@ -12,9 +15,9 @@ export interface Held extends Account {
   end: string
   /** The day its money went on to another bank of the same track, and the rate entry that says so */
   leaves: { date: string; phase: Phase | null } | null
-  bookings: Booking[]
+  bookings: Line[]
   /** Money sent here (or away, then negative) that its own statements do not show yet */
-  arrivals: { date: string; cents: number; name: string }[]
+  arrivals: Arrival[]
   valueOn: ((date: string) => number) | null
 }
 
@@ -35,7 +38,7 @@ function balanceOf(closings: { to: string; cents: number }[], days: { date: stri
   }
 }
 
-export function loadAccounts(db: Db, today: string, transfers: Transfer[], phases: (Phase & { track: number })[]): Held[] {
+export function loadAccounts(db: Db, today: string, transfers: Linked[], phases: (Phase & { track: number })[]): Held[] {
   const files = db.all(`SELECT ${ACCOUNT} AS account, f.bank, f.iban, f.from_date, f.to_date, f.closing, (SELECT MAX(date) FROM bookings WHERE file = f.id) AS last
     FROM files f WHERE f.error IS NULL AND f.depot IS NULL ORDER BY f.to_date, f.id`)
   const uncounted = new Set(db.all('SELECT account FROM uncounted_accounts').map((r) => r.account))
@@ -48,14 +51,18 @@ export function loadAccounts(db: Db, today: string, transfers: Transfer[], phase
     // Several bookings a day become one, so that long histories stay quick.
     const perDay = new Map<string, number>()
     for (const b of mine) perDay.set(b.date, (perDay.get(b.date) ?? 0) + b.cents)
-    const valueOn = closings.length ? balanceOf(closings, [...perDay].map(([date, cents]) => ({ date, cents }))) : null
+    const printed = closings.length ? balanceOf(closings, [...perDay].map(([date, cents]) => ({ date, cents }))) : null
+    // What the user changed about a line changes the balance from that day on.
+    const lines = savings.has(id) ? changedBookings(db, mine) : []
+    const changes = lines.flatMap((l, i) => (l.edited || l.skipped ? [{ date: mine[i].date, cents: -mine[i].cents }, ...(l.skipped ? [] : [l])] : []))
+    const valueOn = printed && changes.length ? (d: string) => changes.reduce((s, c) => s + (c.date <= d ? c.cents : 0), printed(d)) : printed
     const bank = own.at(-1)!.bank as string, asOf = own.at(-1)!.to_date as string
     const kind = savings.has(id) ? 'savings' : uncounted.has(id) ? 'none' : 'bank'
     return {
       id, bank, iban: own.at(-1)!.iban || null, asOf, files: own.length, since: 0, kind,
       balance: valueOn?.(asOf > today ? asOf : today) ?? null,
       track: savings.get(id) ?? null,
-      first: own.map((f) => f.from_date as string).sort()[0], end: asOf, leaves: null, bookings: mine, arrivals: [], valueOn,
+      first: own.map((f) => f.from_date as string).sort()[0], end: asOf, leaves: null, bookings: lines, arrivals: [], valueOn,
     }
   })
   for (const a of accounts) if (a.track != null && a.valueOn) a.leaves = leaving(a, phases.filter((p) => p.track === a.track), accounts.filter((b) => b.track === a.track && b.valueOn))
@@ -66,10 +73,12 @@ export function loadAccounts(db: Db, today: string, transfers: Transfer[], phase
     if (!plainBalance) continue
     const isHere = (p: string | null) => p === `account:${a.id}` || (main.has(a) && p === trackPlace(a.track!))
     // Money sent here after the last statement is already gone from the other account, so it must not be missing here.
-    a.arrivals = transfers.filter((t) => !t.arrived && t.account !== a.id && (isHere(t.to) || isHere(t.from)) && t.date > addDays(a.end, -5))
-      .map((t) => ({ date: t.date, cents: isHere(t.to) ? t.cents : -t.cents, name: t.name }))
-    a.since = a.arrivals.reduce((s, m) => s + m.cents, 0)
-    if (a.arrivals.length) a.valueOn = (d) => a.arrivals.reduce((s, m) => s + (m.date <= d ? m.cents : 0), plainBalance(d))
+    // Money that came from here left before it was seen there, so a statement up to that day would show it.
+    a.arrivals = transfers.filter((t) => !t.arrived && t.account !== a.id && (isHere(t.to) ? t.seen > addDays(a.end, -5) : isHere(t.from) && t.seen >= a.end))
+      .map(({ date, cents, name, line, edited, skipped, sure, to }) => ({ date, cents: isHere(to) ? cents : -cents, name, line, edited, skipped, sure }))
+    const counted = a.arrivals.filter((m) => !m.skipped)
+    a.since = counted.reduce((s, m) => s + m.cents, 0)
+    if (counted.length) a.valueOn = (d) => counted.reduce((s, m) => s + (m.date <= d ? m.cents : 0), plainBalance(d))
   }
   return accounts
 }
@@ -123,7 +132,7 @@ export function removeAccount(db: Db, account: string, folder: string): string {
   db.transaction(() => {
     for (const r of mine) db.run('DELETE FROM files WHERE id = ?', r.id)
     for (const path of out) db.run('INSERT OR IGNORE INTO excluded VALUES (?)', path)
-    for (const t of ['uncounted_accounts', 'savings_accounts', 'routes']) db.run(`DELETE FROM ${t} WHERE account = ?`, account)
+    for (const t of ['uncounted_accounts', 'savings_accounts', 'routes', 'line_edits']) db.run(`DELETE FROM ${t} WHERE account = ?`, account)
     db.run('DELETE FROM routes WHERE target = ?', `account:${account}`)
   })
   db.forgetUndo()

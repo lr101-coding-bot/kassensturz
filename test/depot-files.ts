@@ -13,6 +13,11 @@ export const ing = ({ isin = WORLD, name = 'Vang.FTSE A.-Wo.U.ETF', shares, pric
   ['Nominale', 'Stück', de(shares)], ['Kurs', 'EUR', de(price)], ['Handelsplatz', 'Direkthandel'], ['Ausführungstag / -zeit', `${day} um 09:04:10 Uhr`], ['Kurswert', 'EUR', de(value)],
   ...(fee ? [['Provision', 'EUR', de(fee)]] : []), [`Endbetrag zu Ihren ${sale ? 'Gunsten' : 'Lasten'}`, 'EUR', de(value + (sale ? -fee : fee))], ['Abrechnungs-IBAN', 'DE12 5001 0517 5400 0000 01'], ['Valuta', '31.12.2025'],
 ])
+export const dkb = ({ isin = WORLD, name = 'VANGUARD FTSE ALL-WORLD', shares, price, day, order = '123456/78.00', sale, value = shares * price }: Trade) => page([
+  ['10919 Berlin'], ['Depotnummer 500000000'], ['Auftragsnummer', order], ['Datum', day], ['Wertpapier Abrechnung ' + (sale ? 'Verkauf' : 'Kauf')], ['Nominale Wertpapierbezeichnung ISIN (WKN)'],
+  [`Stück ${de(shares, 0)} ${name} ${isin} (A2PKXG)`], ['REGISTERED SHARES O.N.'], [`Schlusstag ${day}`], [`Ausführungskurs ${de(price)} EUR`], [`Kurswert ${de(value)}${sale ? '' : '-'} EUR`], [`Ausmachender Betrag ${de(value)}${sale ? '' : '-'} EUR`],
+  ['BLZ 12030000 (BIC BYLADEM1001)'],
+])
 export const dividend = () => page([['ING-DiBa AG'], ['Dividendengutschrift'], ['ISIN (WKN)', `${APPLE} (865985)`], ['Nominale', '5,00 Stück'], ['Zahltag', '15.01.2026'], ['Gesamtbetrag zu Ihren Gunsten', 'EUR', '1,20']])
 export const cancelled = () => page([['Deutsche Kreditbank AG'], ['Storno zur Wertpapier Abrechnung vom 05.01.2026'], ['Wertpapier Abrechnung Kauf'], ['Stück 2', 'X', APPLE]])
 export const bond = () => page([['ING-DiBa AG'], ['Wertpapierabrechnung Kauf'], ['ISIN (WKN)', `${EUROPE} (263530)`], ['Nominale', 'EUR 2.000,00'], ['Kurs', '97,50 %']])

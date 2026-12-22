@@ -110,6 +110,14 @@ export interface SavingsLine {
   note: string
   track: number
   kind: 'move' | 'set' | 'plan' | 'interest' | 'transfer'
+  /** Lines from statements: how to name them in an edit */
+  line?: string
+  /** The user changed its date or amount */
+  edited?: boolean
+  /** Shown but not counted: the user said so, or the account did not have that much */
+  skipped?: 'you' | 'missing' | null
+  /** The balance that a correction sets */
+  total?: number
 }
 
 /**

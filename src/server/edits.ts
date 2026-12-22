@@ -3,7 +3,7 @@ import { keyOf, sameBank } from '../stores/fold.ts'
 import { trackPlace } from './accounts.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
-import { loadPortfolio, runPlans } from './portfolio.ts'
+import { keepLater, loadPortfolio, ownAt, runPlans } from './portfolio.ts'
 import type { Quote } from './prices.ts'
 import { loadSavings, newTrack } from './savings.ts'
 import { ACCOUNT, loadSpending } from './spending.ts'
@@ -53,6 +53,7 @@ function row(db: Db, table: 'etfs' | 'trades' | 'phases' | 'moves', body: Body, 
 }
 
 const shares = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 4 })
+const german = (d: string) => d.split('-').reverse().join('.')
 const euro = (c: number) => `${(c / 100).toLocaleString('de-DE', { minimumFractionDigits: 2 })}\u00a0€`
 const info = (db: Db, store: string) => loadSpending(db).stores[store] ?? { category: null, regular: false }
 const saveStore = (db: Db, store: string, category: string | null, regular: boolean) =>
@@ -65,6 +66,19 @@ function checkShares(db: Db, etf: number, today: string) {
     have += t.shares
     if (have < -1e-6) throw new UserError(`That would leave fewer than 0 shares on ${t.date.split('-').reverse().join('.')}.`)
   }
+}
+
+const wentBelow = (db: Db, today: string) => loadSavings(db, today).history.some((h) => h.parts.some((p) => p < 0))
+/** Refuses a change that puts a Tagesgeld balance below zero on any day. */
+function staysAbove(db: Db, today: string, problem: string, change: () => void) {
+  const below = wentBelow(db, today)
+  change()
+  if (!below && wentBelow(db, today)) throw new UserError(problem)
+}
+/** Where a statement says what the balance was, a balance by hand would have no effect. */
+function notRead(db: Db, track: number, day: string, today: string) {
+  const a = loadSavings(db, today).held.find((h) => h.track === track && h.valueOn && h.first <= day && day <= h.end)
+  if (a) throw new UserError(`Statements of ${a.bank} cover ${german(day)}, so their balance counts. Correct the movement that is wrong in the list instead.`)
 }
 
 /** Everything the user can change by hand. Each returns the message shown afterwards. */
@@ -164,24 +178,29 @@ export const edits: Record<string, (c: Context) => string> = {
   },
   'etf.set': ({ db, body, today }) => {
     const e = row(db, 'etfs', body)
-    const now = loadPortfolio(db, today).etfs.find((x) => x.id === e.id)!
+    const day = body.date == null ? today : date(body, 'date', 'The date', today), when = day === today ? '' : ` on ${german(day)}`
+    const until = loadPortfolio(db, today).trades.filter((t) => t.etf === e.id && t.date <= day)
+    const now = until.reduce((s, t) => ({ shares: s.shares + t.shares, cents: s.cents + t.cents }), { shares: 0, cents: 0 })
     // Saved as the difference to the other entries by hand; documents are joined with these afterwards.
-    const correct = (total: 'shares' | 'paid', want: number) => {
-      const own = loadPortfolio(db, today).own.get(e.id)!
-      db.run(`INSERT INTO trades (etf, date, shares, cents, kind, total) VALUES (?, ?, ?, ?, 'correction', ?)`, e.id, today, total === 'shares' ? want - own.shares : 0, total === 'paid' ? want - own.cents : 0, total)
-    }
+    const correct = (total: 'shares' | 'paid', want: number) => keepLater(db, e.id, day, Infinity, () => {
+      const own = ownAt(db, e.id, day)
+      // The first number for a time before any entry is what was there, not a gain of that day.
+      const kind = total === 'shares' && !until.length && day < today ? 'opening' : 'correction'
+      db.run('INSERT INTO trades (etf, date, shares, cents, kind, total) VALUES (?, ?, ?, ?, ?, ?)', e.id, day, total === 'shares' ? want - own.shares : 0, total === 'paid' ? want - own.cents : 0, kind, total)
+      checkShares(db, e.id, today)
+    })
     switch (body.field) {
       case 'shares': {
         const want = number(body, 'value', 'Shares', 0, 10_000_000)
         // The number comes from the bank, so everything estimated before is settled.
-        db.run('UPDATE trades SET estimated = 0 WHERE etf = ?', e.id)
+        db.run('UPDATE trades SET estimated = 0 WHERE etf = ? AND date <= ?', e.id, day)
         if (Math.abs(want - now.shares) > 1e-9) correct('shares', want)
-        return `${e.name}: ${shares(want)} shares.`
+        return `${e.name}: ${shares(want)} shares${when}.`
       }
       case 'paid': {
         const want = cents(body, 'value', 'Paid in')
-        if (want !== now.paidCents) correct('paid', want)
-        return `${e.name}: ${euro(want)} paid in.`
+        if (want !== now.cents) correct('paid', want)
+        return `${e.name}: ${euro(want)} paid in${when}.`
       }
       case 'price':
         db.run('INSERT INTO prices VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET price = excluded.price, manual = 1', e.symbol, today, number(body, 'value', 'The price', 0.0001, 10_000_000))
@@ -245,7 +264,10 @@ export const edits: Record<string, (c: Context) => string> = {
   },
   'trade.remove': ({ db, body, today }) => {
     const t = row(db, 'trades', body)
-    db.run('DELETE FROM trades WHERE id = ?', t.id)
+    const remove = () => { db.run('DELETE FROM trades WHERE id = ?', t.id) }
+    // Taking back a correction of the past leaves the numbers set for later days as they are.
+    if (t.total) keepLater(db, t.etf, t.date, t.id, remove)
+    else remove()
     checkShares(db, t.etf, today)
     return 'Entry removed.'
   },
@@ -314,17 +336,22 @@ export const edits: Record<string, (c: Context) => string> = {
   'move.add': ({ db, body, today }) => {
     const kind = body.kind === 'out' ? 'out' : 'in', amount = cents(body, 'amount', 'The amount', 0.01), day = date(body, 'date', 'The date', today)
     const note = typeof body.note === 'string' && body.note.trim() ? text(body, 'note', 'The note') : kind === 'in' ? 'Deposit' : 'Withdrawal'
-    const track = trackOf(db, body), isBelow = () => loadSavings(db, today).history.some((h) => h.parts.some((p) => p < 0)), below = isBelow()
-    db.run('INSERT INTO moves (track, date, kind, cents, note) VALUES (?, ?, ?, ?, ?)', track, day, kind, amount, note)
-    if (kind === 'out' && !below && isBelow()) throw new UserError('That is more than the balance on that day.')
+    const track = trackOf(db, body)
+    staysAbove(db, today, 'That is more than the balance on that day.', () => db.run('INSERT INTO moves (track, date, kind, cents, note) VALUES (?, ?, ?, ?, ?)', track, day, kind, amount, note))
     return `${note} of ${euro(amount)} added.`
   },
   'move.set': ({ db, body, today }) => {
     const m = row(db, 'moves', body)
-    if (body.field === 'date') db.run('UPDATE moves SET date = ? WHERE id = ?', date(body, 'value', 'The date', today), m.id)
+    if (body.field === 'date') {
+      const day = date(body, 'value', 'The date', today)
+      if (m.kind === 'set') {
+        if (db.get(`SELECT 1 FROM moves WHERE kind = 'set' AND date = ? AND track = ? AND id <> ?`, day, m.track, m.id)) throw new UserError('Another correction is already on that day.')
+        notRead(db, m.track, day, today)
+      }
+      db.run('UPDATE moves SET date = ? WHERE id = ?', day, m.id)
+    }
     else {
       const c = cents(body, 'value', 'The amount')
-      if (m.kind === 'set') throw new UserError('Change the balance instead, or remove this correction.')
       db.run('UPDATE moves SET cents = ? WHERE id = ?', c, m.id)
     }
     return `${m.note} corrected.`
@@ -335,10 +362,36 @@ export const edits: Record<string, (c: Context) => string> = {
     return `${m.note} removed.`
   },
   'savings.balance': ({ db, body, today }) => {
-    const want = cents(body, 'value', 'The balance'), track = trackOf(db, body)
-    db.run(`DELETE FROM moves WHERE kind = 'set' AND date = ? AND track = ?`, today, track)
-    db.run(`INSERT INTO moves (track, date, kind, cents, note) VALUES (?, ?, 'set', ?, 'Balance corrected')`, track, today, want)
-    return `Balance set to ${euro(want)}. The difference is listed under movements.`
+    const want = cents(body, 'value', 'The balance'), track = trackOf(db, body), day = body.date == null ? today : date(body, 'date', 'The date', today)
+    notRead(db, track, day, today)
+    staysAbove(db, today, 'With that balance, a later withdrawal would be more than there was. Correct that one first.', () => {
+      db.run(`DELETE FROM moves WHERE kind = 'set' AND date = ? AND track = ?`, day, track)
+      db.run(`INSERT INTO moves (track, date, kind, cents, note) VALUES (?, ?, 'set', ?, 'Balance corrected')`, track, day, want)
+    })
+    return `Balance${day === today ? '' : ` on ${german(day)}`} set to ${euro(want)}. The difference is listed under movements.`
+  },
+  // A line from a statement: changed for Tagesgeld only, the statement stays as it is.
+  'line.set': ({ db, body, today }) => {
+    const line = text(body, 'line', 'The movement', 400), find = () => loadSavings(db, today).log.find((l) => l.line === line)
+    if (!find()) throw new UserError('This movement no longer exists. Reload the page.')
+    const change = (column: 'date' | 'cents' | 'skip', value: string | number) =>
+      db.run(`INSERT INTO line_edits (line, account, ${column}) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ${column} = excluded.${column}`, line, line.split('|')[1], value)
+    switch (body.field) {
+      case 'date':
+        change('date', date(body, 'value', 'The date', today))
+        if (!find()) throw new UserError('On that day it would not count, because a statement covers it or the account begins later.')
+        return 'Date corrected. The statement itself stays as it is.'
+      case 'cents':
+        change('cents', cents(body, 'value', 'The amount'))
+        return 'Amount corrected. The balance follows from that day on.'
+      case 'skip':
+        change('skip', body.value === true ? 1 : 0)
+        return body.value === true ? 'No longer counted. It stays in the list, so you can count it again.' : 'Counted again.'
+      case 'reset':
+        db.run('DELETE FROM line_edits WHERE line = ?', line)
+        return 'Back to what the statement says.'
+    }
+    throw new UserError('This value cannot be changed.')
   },
   'savings.plan': ({ db, body, today }) => {
     const track = trackOf(db, body), now = db.get('SELECT cents, day FROM savings_plans WHERE track = ? ORDER BY from_date DESC LIMIT 1', track) ?? { cents: 0, day: 1 }

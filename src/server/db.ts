@@ -82,10 +82,12 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [
     }
     db.run('DROP TABLE savings_old')
   },
+  // Changes to Tagesgeld lines that come from statements. NULL leaves a value as it was read; skip 1 = not counted, 0 = counted in any case
+  `CREATE TABLE line_edits (line TEXT PRIMARY KEY, account TEXT NOT NULL, date TEXT, cents INTEGER, skip INTEGER);`,
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
-const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'depot', 'excluded']
+const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'depot', 'excluded', 'line_edits']
 
 type Row = Record<string, any>
 

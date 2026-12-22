@@ -5,7 +5,7 @@ import { readFile } from '../src/parsers/index.ts'
 import { createApp } from '../src/server/app.ts'
 import { Db } from '../src/server/db.ts'
 import type { State } from '../src/shared/types.ts'
-import { APPLE, bond, cancelled, dividend, EUROPE, halfYear, ing, list, WORLD } from './depot-files.ts'
+import { APPLE, bond, cancelled, dividend, dkb, EUROPE, halfYear, ing, list, WORLD } from './depot-files.ts'
 
 const TODAY = '2026-03-10', text = (s: string) => new TextEncoder().encode(s)
 const start = (listed = [WORLD, APPLE]) => {
@@ -102,6 +102,20 @@ test('a Depotauszug sets the shares of its day, later purchases add to it', asyn
   assert.deepEqual(etf(s, APPLE)[0], 0, 'a sale without its purchase leaves no negative shares')
 })
 
+test('the same ETF at two banks: each depot keeps its own shares', async () => {
+  const { upload, edit } = start()
+  let s = (await upload(['ing.pdf', ing({ shares: 5, price: 100, day: '02.02.2025' })], ['dkb.pdf', dkb({ shares: 5, price: 100, day: '02.02.2025' })])).state
+  assert.deepEqual([etf(s), s.portfolio.bank], [[10, 100000], 'ING + DKB'], 'equal purchases on one day at two banks are two')
+  // This list is about the other bank only.
+  s = (await upload(['Depotauszug_ING.csv', text(`ING Depotbestand vom 31.12.2025\n\nISIN;Bezeichnung;Stück;Kurs;Kurswert EUR\n${WORLD};V;7;100,00;700,00\n`)])).state
+  assert.deepEqual(etf(s), [12, 120000])
+  s = (await upload(['v.pdf', dkb({ shares: 6, price: 120, day: '05.01.2026', sale: true, order: '223456/78.00' })])).state
+  assert.equal(etf(s)[0], 7, 'the sixth share must have been at DKB before, not at ING')
+  s = (await edit('trade.add', { etf: s.portfolio.etfs[0].id, kind: 'buy', date: '2026-02-20', shares: 2, amount: 200 })).state
+  s = (await edit('etf.set', { id: s.portfolio.etfs[0].id, field: 'shares', value: 8 })).state
+  assert.equal(etf(s)[0], 8)
+})
+
 test('a corrected number holds when it equals what was entered by hand', async () => {
   const { upload, edit } = start()
   let s = (await upload(['feb.pdf', ing({ shares: 3, price: 100, day: '02.02.2026' })])).state
@@ -130,4 +144,30 @@ test('money for shares is no spending, and is linked to its document', async () 
   s = (await upload(['a.pdf', ing({ shares: 2, price: 100, fee: 5, day: '15.01.2026' })])).state
   assert.deepEqual(s.spending.transfers.map((t) => [t.cents, t.arrived]), [[20500, '2026-01-16'], [9900, null]])
   assert.deepEqual(s.spending.payments.map((p) => p.store), ['Aldi'])
+})
+
+test('shares and paid in can be corrected for a past day, and numbers set for later days hold', async () => {
+  const { send, edit } = start()
+  let s = (await send('POST', '/etf', { isin: WORLD, shares: 10, paid: 900, plan: 0, since: TODAY })).state
+  const id = s.portfolio.etfs[0].id, at = (d: string) => s.portfolio.trades.filter((t) => t.date <= d).reduce((n, t) => [+(n[0] + t.shares).toFixed(4), n[1] + t.cents], [0, 0])
+  const set = async (field: string, value: number, date?: string) => { const r = await edit('etf.set', { id, field, value, date }); assert.ok(!r.error, r.error); s = r.state }
+  await set('shares', 6, '2026-01-10'); await set('paid', 500, '2026-01-10')
+  assert.deepEqual([at('2026-01-09'), at('2026-01-10'), etf(s)], [[0, 0], [6, 50000], [10, 90000]])
+  await set('shares', 8, '2026-02-10')
+  assert.deepEqual([at('2026-01-10')[0], at('2026-02-10')[0], etf(s)], [6, 8, [10, 90000]])
+  await set('shares', 12, '2026-02-10')
+  assert.deepEqual([at('2026-02-10')[0], etf(s)], [12, [10, 90000]], 'more than today is a correction downwards later')
+  // Taking the earlier one back changes neither the later one nor today.
+  s = (await edit('trade.remove', { id: s.portfolio.trades.findLast((t) => t.date === '2026-01-10' && t.shares)!.id })).state
+  assert.deepEqual([at('2026-02-10')[0], etf(s)], [12, [10, 90000]])
+  assert.match((await edit('etf.set', { id, field: 'shares', value: 1, date: '2026-03-11' })).error, /future/)
+})
+
+test('a past correction settles only the estimates before it', async () => {
+  const { send, edit } = start()
+  let s = (await send('POST', '/etf', { isin: WORLD, shares: 0, plan: 50, since: '2026-01-02' })).state
+  const id = s.portfolio.etfs[0].id
+  assert.deepEqual(etf(s), [1.5, 15000])
+  s = (await edit('etf.set', { id, field: 'shares', value: 0.9, date: '2026-02-15' })).state
+  assert.deepEqual([etf(s)[0], +s.portfolio.etfs[0].estimated.toFixed(4)], [1.4, 0.5])
 })
