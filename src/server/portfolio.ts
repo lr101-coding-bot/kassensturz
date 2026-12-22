@@ -90,7 +90,7 @@ export function loadPortfolio(db: Db, today: string): Portfolio & { valueAt: Val
   const history: Portfolio['history'] = []
   if (trades.length) {
     const start = trades[0].date
-    const step = Math.max(1, Math.ceil(daysBetween(start, today) / 160))
+    const step = Math.max(1, Math.ceil(daysBetween(start, today) / 1500))
     const dates: string[] = []
     for (let d = today; d >= start; d = addDays(d, -step)) dates.unshift(d)
     for (const date of dates) history.push({ date, ...valueAt(date) })

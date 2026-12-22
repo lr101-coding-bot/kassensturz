@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { daysIn } from '../shared/dates.ts'
 import type { Place, Spending } from '../shared/types.ts'
 import { StackChart } from './charts.tsx'
 import { dec, eur, LONG_MONTHS, nice, signed, sum } from './format.ts'
 import { useApp } from './hooks.ts'
+import { NoData, usePeriod, within } from './period.tsx'
 
 const monthAfter = (key: string) => { const [y, m] = key.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}` }
 
@@ -17,10 +17,9 @@ function fullMonths({ from, upTo }: Spending['everyday']): string[] {
   return months.slice(-12)
 }
 
-/** What do I have, and am I doing fine? */
-export function Wealth() {
-  const { state: { wealth, spending, portfolio, savings } } = useApp()
-  const [year, setYear] = useState(false)
+/** What do I have, and am I doing fine? Always as of now, whatever period is chosen. */
+export function WealthNow() {
+  const { state: { wealth, spending, savings } } = useApp()
   const now = wealth.history.at(-1)
   const total = now ? now.accounts + now.savings + now.portfolio : 0
 
@@ -44,16 +43,6 @@ export function Wealth() {
   if (n && put) figures.push(['Moved to savings', eur(put / n, 0), 'a month, to Tagesgeld and Portfolio'])
   if (!now && !figures.length) return null
 
-  const long = wealth.history.length > 1 && +new Date(now!.date) - +new Date(wealth.history[0].date) > 400 * 864e5
-  const cut = now ? `${+now.date.slice(0, 4) - 1}${now.date.slice(4)}` : ''
-  const shown = year && long ? wealth.history.filter((h) => h.date >= cut) : wealth.history
-  const layers = [
-    { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#statements', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
-    { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.tracks.length > 0 },
-    { key: 'portfolio', name: portfolio.bank ? `Portfolio, ${portfolio.bank}` : 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
-  ] as const
-  const there = layers.filter((l) => l.there)
-  const old = wealth.accounts.filter((a) => a.kind === 'bank' && a.balance != null).map((a) => a.asOf).sort()[0]
   return (
     <section className="wealth">
       {now && <>
@@ -61,17 +50,29 @@ export function Wealth() {
         <p className="soft">All your money together. <b>{signed(wealth.month, 0)}</b> this month, <b>{signed(wealth.year, 0)}</b> this year.</p>
       </>}
       {figures.length > 0 && <dl className="figures">{figures.map(([label, value, note]) => <div key={label}><dt>{label}</dt><dd>{value}</dd><dd className="note">{note}</dd></div>)}</dl>}
-      {now && there.length > 0 && (
-        <div className="panel">
-          <header>
-            <ul className="parts">{there.toReversed().map((l) => <li key={l.key}><a href={l.href}><i style={{ background: l.color }} />{l.name} <b>{eur(now[l.key], 0)}</b></a></li>)}</ul>
-            {long && <div className="mini" role="group" aria-label="Time shown">{([[true, '1 year'], [false, 'All']] as const).map(([k, l]) => <button key={l} type="button" aria-pressed={year === k} onClick={() => setYear(k)}>{l}</button>)}</div>}
-          </header>
-          {shown.length > 1 ? <StackChart dates={shown.map((h) => h.date)} layers={there.map((l) => ({ name: l.name, color: l.color, values: shown.map((h) => h[l.key]) }))} />
-            : <p className="soft">The chart starts tomorrow, when there is a second day to show.</p>}
-          {(old && old < now.date || there.length < 3) && <p className="small soft foot">{old && old < now.date && `Bank accounts as of ${nice(old)}, your last statement. `}{there.length < 3 && `Still missing: ${layers.filter((l) => !l.there).map((l) => l.name).join(' and ')}.`}</p>}
-        </div>
-      )}
+    </section>
+  )
+}
+
+/** All money over the chosen period */
+export function WealthChart() {
+  const { state: { wealth, portfolio, savings } } = useApp()
+  const period = usePeriod()
+  const now = wealth.history.at(-1), shown = within(wealth.history, period)
+  const layers = [
+    { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#statements', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
+    { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.tracks.length > 0 },
+    { key: 'portfolio', name: portfolio.bank ? `Portfolio, ${portfolio.bank}` : 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
+  ] as const
+  const there = layers.filter((l) => l.there)
+  const old = wealth.accounts.filter((a) => a.kind === 'bank' && a.balance != null).map((a) => a.asOf).sort()[0]
+  if (!now || !there.length) return null
+  return (
+    <section className="panel">
+      <header><ul className="parts">{there.toReversed().map((l) => <li key={l.key}><a href={l.href}><i style={{ background: l.color }} />{l.name} <b>{eur((shown.at(-1) ?? now)[l.key], 0)}</b></a></li>)}</ul></header>
+      {shown.length > 1 ? <StackChart dates={shown.map((h) => h.date)} layers={there.map((l) => ({ name: l.name, color: l.color, values: shown.map((h) => h[l.key]) }))} />
+        : <NoData title={period.title} soon={wealth.history.length < 2} />}
+      {(old && old < now.date || there.length < 3) && <p className="small soft foot">{old && old < now.date && `Bank accounts as of ${nice(old)}, your last statement. `}{there.length < 3 && `Still missing: ${layers.filter((l) => !l.there).map((l) => l.name).join(' and ')}.`}</p>}
     </section>
   )
 }

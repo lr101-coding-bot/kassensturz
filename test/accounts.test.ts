@@ -132,6 +132,23 @@ test('a transfer that the Tagesgeld statement would have to show does not count 
   assert.deepEqual([s.savings.balance, s.savings.log.map((l) => l.cents)], [4300, [4000, 300, -500700, 500700]])
 })
 
+test('money that is nowhere for some days stays in the total until it turns up again', async () => {
+  const { add, edit } = start()
+  // It leaves the Tagesgeld on 10.02. for a bank without statements, and reaches the current account on 19.02.
+  await add(B, 'VW Bank', [row('10.01.2026', 'Einzahlung', '5007,00', '5.007,00'), row('10.02.2026', 'An Erika Luise Muster', '-5007,00', '0,00'), row('06.03.2026', 'Zinsen', '3,00', '3,00')])
+  await add(A, 'DKB', [row('01.02.2026', 'Einzahlung', '100,00', '100,00'), row('19.02.2026', 'Von Erika Muster', '5000,00', '5.100,00'), row('01.03.2026', 'Erika Muster', '-300,00', '4.800,00')])
+  let s = (await edit('account.kind', { account: B, kind: 'savings' })).state
+  assert.deepEqual(s.spending.payments, [], 'the full name is the same person')
+  const days = () => ['2026-02-09', '2026-02-10', '2026-02-18', '2026-02-19', '2026-03-05'].map((d) => on(s, d))
+  const want = [[10000, 500700], [510000, 0], [510000, 0], [510000, 0], [480000, 0]]
+  assert.deepEqual(days(), want)
+  s = (await edit('transfer.route', { account: A, name: 'x', target: 'savings' })).state
+  assert.deepEqual(days(), want, 'also when the wrong account was chosen for it')
+  // With the statements of the bank in between it is counted there, and only once.
+  s = await add('DE12500105170000000003', 'Sparda', [row('11.02.2026', 'Erika Muster', '5007,00', '5.007,00'), row('19.02.2026', 'Erika Muster', '-5000,00', '7,00')])
+  assert.deepEqual([on(s, '2026-02-10'), on(s, '2026-02-15'), on(s, '2026-02-19')], [[510700, 0], [510700, 0], [510700, 0]])
+})
+
 test('lines from statements can be changed, left out and brought back', async () => {
   const { add, edit, send } = start()
   await add(B, 'VW Bank', [row('10.01.2026', 'Einzahlung', '5000,00', '5.000,00'), row('20.02.2026', 'Auszahlung', '-1000,00', '4.000,00'), row('20.02.2026', 'Auszahlung', '-1000,00', '3.000,00')])

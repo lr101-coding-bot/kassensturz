@@ -33,7 +33,8 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - Overview: key figures first, then all money together as a stacked chart (bank accounts, Tagesgeld, portfolio), then spending (confirmed).
 - A store opens its own page; only categories and regular bills unfold in the table (confirmed).
 - Overview, below Pace and Calendar: a pie by category (confirmed) next to income and spending (chosen by default, not confirmed).
-- Period, grouping and search are small and sit beside what they change (confirmed).
+- One period filter (Month, Year, All; Year by default) for Overview, Portfolio and Tagesgeld together. It sits below the numbers that are always as of now, and above everything it changes (confirmed).
+- Grouping and search are small and sit beside what they change (confirmed).
 - Spending dashboard: Pace, tiles and calendar under each other on phones, tiled on desktop. "By category" turns the tiles into categories and folds the table (confirmed).
 - Every number in Portfolio and Tagesgeld that is not calculated is changed by clicking it (confirmed).
 - Branches, places and spellings of a store are one store (confirmed).

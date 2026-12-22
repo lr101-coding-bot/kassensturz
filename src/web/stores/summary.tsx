@@ -4,7 +4,8 @@ import { scale } from '../charts.tsx'
 import { dec, eur, LONG_MONTHS, MONTHS, nice, sum } from '../format.ts'
 import { useNarrow, useSize } from '../hooks.ts'
 import { tip } from '../tooltip.tsx'
-import { monthIndex, monthKey, range, type Row, type When } from './period.ts'
+import { monthIndex, monthKey, range, type Row } from './period.ts'
+import type { When } from '../period.tsx'
 
 const R = 100
 const point = (turn: number) => `${(R * Math.sin(turn * 2 * Math.PI)).toFixed(2)} ${(-R * Math.cos(turn * 2 * Math.PI)).toFixed(2)}`

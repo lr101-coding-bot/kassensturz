@@ -144,7 +144,7 @@ export function loadSavings(db: Db, today: string, spending: Spending = loadSpen
     result = follow(db, today, transfers)
   }
   const { runs, ...rest } = result
-  return rest
+  return { ...rest, transfers }
 }
 
 function follow(db: Db, today: string, all: Linked[]) {

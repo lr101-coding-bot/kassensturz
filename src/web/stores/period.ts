@@ -1,9 +1,8 @@
 import { daysIn, iso } from '../../shared/dates.ts'
 import type { Payment, Spending } from '../../shared/types.ts'
 import { LONG_MONTHS, MONTHS } from '../format.ts'
+import type { When } from '../period.tsx'
 
-export type Mode = 'month' | 'year' | 'life'
-export interface When { mode: Mode; y: number; m: number }
 
 /** One period cut into the columns of the store table. */
 export interface Period {

@@ -110,8 +110,11 @@ form.pair { grid-template-columns: 1fr auto; margin: 0 0 14px }
 .sum div { display: flex; flex-direction: column-reverse; justify-content: flex-end }
 .sum dt { color: var(--soft); font-size: 13px }
 .sum dd { font-weight: 700; font-size: 22px; letter-spacing: -.01em; font-variant-numeric: tabular-nums }
-.when { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 30px 0 2px }
-.when h2 { font-size: 22px; margin-right: 6px }
+/* One filter for the page. It stays at the top while scrolling, so that it is clear what the numbers below are about. */
+.period-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 2px; background: var(--ground); margin: 0 -4px 10px; padding: 8px 4px }
+.period-bar b { font-size: 18px; min-width: 3ch }
+.period-bar .step:first-child { margin-left: -10px }
+.spending { font-size: 22px; margin: 30px 0 2px }
 .step { border: 0; background: none; width: 38px; height: 38px; border-radius: 5px; display: grid; place-items: center; padding: 0 }
 .step:hover { background: var(--seg) }
 .step:disabled { opacity: .35; cursor: default; background: none }
@@ -373,7 +376,8 @@ a.btn { text-decoration: none }
   .figures dd { font-size: 21px }
   .wealth h1.big { font-size: 34px }
   .wealth-chart { height: 230px }
-  .when h2 { font-size: 20px }
+  .spending { font-size: 20px }
+  .period-bar b { font-size: 17px }
   .sum { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 12px 28px }
   .sum dd { font-size: 19px }
   .day { padding: 3px 4px }

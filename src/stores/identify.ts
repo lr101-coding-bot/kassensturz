@@ -117,6 +117,12 @@ const sameName = (text: string, name: string) => {
   return want.length > 1 && want.join(' ') === plain(text).split(' ').slice(0, want.length).sort().join(' ')
 }
 
+/** "An Erika Luise Muster": the same first name and surname, with other names between them or fewer than on the statement */
+const fullName = (text: string, name: string) => {
+  const want = plain(name).split(' '), words = plain(text).replace(/^(?:an|von|from|to) /, '').split(' ')
+  return want.length > 1 && ((words[0] === want[0] && words.slice(1, 4).includes(want.at(-1)!)) || (words[0] === want.at(-1) && words[1] === want[0]))
+}
+
 export function identify(entry: Entry, me: Me): Booking {
   const kind = fold(entry.kind)
   const counterpart = entry.name || entry.text
@@ -124,6 +130,7 @@ export function identify(entry: Entry, me: Me): Booking {
     const note = entry.name ? entry.text : tokensOf(entry.text).slice(plain(me.names.find((n) => sameName(counterpart, n)) ?? '').split(' ').length).join(' ')
     return { type: 'own', name: tokensOf(note.replace(/ DATUM .*/, '')).filter((w) => !/\d{2}/.test(w)).join(' ').slice(0, 60) || 'Transfer' }
   }
+  if (entry.name && me.names.some((n) => fullName(entry.name, n))) return { type: 'own', name: nicer(nameOf(entry.name)) }
   if (/geldautomat|bargeldauszahlung|barauszahlung/.test(kind) || /\b(?:bargeldauszahlung|geldautomat)\b/.test(fold(entry.text))) return { type: 'store', name: CASH }
 
   const both = `${entry.name} ${entry.text}`.trim()

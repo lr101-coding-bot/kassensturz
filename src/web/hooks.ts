@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { State } from '../shared/types.ts'
+import type { When } from './period.tsx'
 
 export interface App {
   state: State
@@ -9,6 +10,9 @@ export interface App {
   ask: <T>(method: string, path: string, body?: unknown) => Promise<{ data: T; error?: undefined } | { data?: undefined; error: string }>
   /** The same as `send` for one of the edits in src/server/edits.ts */
   edit: (name: string, body: Record<string, unknown>) => Promise<string | null>
+  /** The period chosen for all pages, null until then; read it with usePeriod */
+  when: When | null
+  setWhen: (when: When) => void
 }
 export const AppContext = createContext<App>(null!)
 export const useApp = () => useContext(AppContext)

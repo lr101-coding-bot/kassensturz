@@ -50,11 +50,11 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     runPlans(db, today())
     const cloud = connection()
     const spending = loadSpending(db)
-    const { savedOn, held, ...savings } = loadSavings(db, today(), spending)
+    const { savedOn, held, transfers, ...savings } = loadSavings(db, today(), spending)
     const { valueAt, ...portfolio } = loadPortfolio(db, today())
     return {
       today: today(), demo: db.setting('demo') === '1', canUndo: db.canUndo, passwordLogin: !!auth,
-      spending, portfolio, savings, wealth: loadWealth(today(), held, portfolio, savings, valueAt, savedOn, spending.transfers), files: loadFiles(db), excluded: excludedPaths(db), formats: formatList(db),
+      spending, portfolio, savings, wealth: loadWealth(today(), held, portfolio, savings, valueAt, savedOn, transfers), files: loadFiles(db), excluded: excludedPaths(db), formats: formatList(db),
       names: holderNames(db), nextcloud: cloud && { url: cloud.url, user: cloud.user, folder: cloud.folder, fromEnv: !!fromEnv },
     }
   }

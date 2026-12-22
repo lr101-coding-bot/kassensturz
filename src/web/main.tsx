@@ -5,6 +5,7 @@ import type { Reply, State } from '../shared/types.ts'
 import { Confirm } from './controls.tsx'
 import { nice } from './format.ts'
 import { AppContext, type App as AppApi } from './hooks.ts'
+import type { When } from './period.tsx'
 import { PortfolioView } from './portfolio.tsx'
 import { SavingsView } from './savings.tsx'
 import { StatementsView } from './statements.tsx'
@@ -88,7 +89,10 @@ function App() {
   const [toast, setToast] = useState<{ text: string; undo: boolean } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [{ tab, store, teach }, setPlace] = useState(placeFromUrl)
-  const [stores, setStores] = useState<StoresState>({ when: null, grouped: false, pieBills: false, open: new Set() })
+  const [stores, setStores] = useState<StoresState>({ grouped: false, pieBills: false, open: new Set() })
+  const [when, setPeriod] = useState<When | null>(null)
+  // Rows opened in one period may not exist in the next.
+  const setWhen = (w: When) => { setPeriod(w); setStores((s) => ({ ...s, open: new Set() })) }
   const overviewScroll = useRef(0)
   const place = useRef<Place>({ tab, store, teach })
   place.current = { tab, store, teach }
@@ -120,7 +124,7 @@ function App() {
     return () => clearTimeout(t)
   }, [toast])
 
-  const api = useMemo<Omit<AppApi, 'state'>>(() => {
+  const api = useMemo<Omit<AppApi, 'state' | 'when' | 'setWhen'>>(() => {
     const send: AppApi['send'] = async (method, path, body) => {
       const { status, data, signIn } = await call(method, path, body)
       if (signIn) setSignedOut(true)
@@ -146,7 +150,7 @@ function App() {
   if (!state) return <main className="sign-in" aria-busy="true"><p className="soft">Loading…</p></main>
 
   return (
-    <AppContext.Provider value={{ ...api, state }}>
+    <AppContext.Provider value={{ ...api, state, when, setWhen }}>
       <div className="app">
         <div className="rail">
           <div className="brand">Kassensturz</div>

@@ -3,7 +3,8 @@ import type { Payment, Spending } from '../../shared/types.ts'
 import { Pace, type PaceLine } from '../charts.tsx'
 import { eur, LONG_MONTHS, MONTHS, dec, sum } from '../format.ts'
 import { useNarrow, useSize } from '../hooks.ts'
-import { monthIndex, monthKey, range, type Period, type Row, type When } from './period.ts'
+import { monthIndex, monthKey, range, type Period, type Row } from './period.ts'
+import type { When } from '../period.tsx'
 
 const running = (values: number[]) => { let t = 0; return values.map((v) => (t += v)) }
 function perSlot(payments: Payment[], slots: number, slotOf: (date: string) => number) {

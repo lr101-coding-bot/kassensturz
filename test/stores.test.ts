@@ -83,3 +83,10 @@ test('look-alikes stay apart', () => {
   assert.equal(store('GLOBUS BAUMARKT//BONN/DE'), 'Globus Baumarkt')
   assert.equal(store('ALDINGER WEINGUT//FELLBACH/DE'), 'Aldinger Weingut')
 })
+
+test('the full name, or one with "An" before it, is still the user', () => {
+  const type = (name: string, names = ['Erika Muster']) => identify({ date: '2026-01-01', purchasedOn: '2026-01-01', cents: -100, kind: 'Überweisung', name, text: 'x', iban: '', feeCents: 0 }, { names, ibans: new Set() }).type
+  for (const n of ['An Erika Luise Muster', 'Von Erika Muster', 'Erika Luise Muster', 'Muster, Erika Luise']) assert.equal(type(n), 'own', n)
+  assert.equal(type('Erika Muster', ['Erika Luise Muster']), 'own')
+  for (const n of ['Max Muster', 'An Max Muster', 'Erika Beispiel', 'Muster GmbH']) assert.equal(type(n), 'store', n)
+})

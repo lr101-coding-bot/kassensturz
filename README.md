@@ -56,7 +56,7 @@ Amounts are in euros as the bank booked them. The fee of a cash machine abroad i
 
 ## All money together
 
-The overview adds up bank accounts, Tagesgeld and portfolio for each day. Bank accounts need a balance in the statement and stay at the last known one until the next statement. Under Statements, Banks and accounts, each account is a bank account, Tagesgeld or not in the total. The averages use the last twelve months that statements cover completely.
+The overview adds up bank accounts, Tagesgeld and portfolio for each day. Money that leaves one of your accounts and turns up in another within two weeks counts under bank accounts in between, also when no statement shows where it was. Bank accounts need a balance in the statement and stay at the last known one until the next statement. Under Statements, Banks and accounts, each account is a bank account, Tagesgeld or not in the total. The averages use the last twelve months that statements cover completely.
 
 ## Tagesgeld
 

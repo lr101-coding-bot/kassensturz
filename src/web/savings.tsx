@@ -6,6 +6,7 @@ import { LineChart, StackChart } from './charts.tsx'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
 import { dec, eur, nice, plural, signed } from './format.ts'
 import { useApp } from './hooks.ts'
+import { beforeStart, NoData, Outside, PeriodBar, usePeriod, within } from './period.tsx'
 
 // In an order in which neighbours stay apart, also for the colour-blind
 const COLORS = [7, 6, 5, 4, 3, 2, 1].map((n) => `var(--c${n})`)
@@ -15,6 +16,8 @@ export function SavingsView() {
   const { state: { savings: s, wealth, today }, edit } = useApp()
   const [form, setForm] = useState<'bank' | 'move' | number | null>(null)
   const [all, setAll] = useState(false)
+  const period = usePeriod(), history = within(s.history, period), log = s.log.filter((l) => period.has(l.date))
+  const change = history.length ? history.at(-1)!.balance - (beforeStart(s.history, period.start)?.balance ?? 0) : 0
   const { tracks } = s, one = tracks.length === 1 ? tracks[0] : null
   const close = async (work: Promise<string | null>) => { const problem = await work; if (!problem) setForm(null); return problem }
   const toggle = (f: 'bank' | 'move' | number) => setForm(form === f ? null : f)
@@ -55,14 +58,16 @@ export function SavingsView() {
         {tracks.some((t) => t.current) && <div><dd>{eur(s.accrued)}</dd><dt>Earned, not paid out yet</dt></div>}
       </dl>
       {tracks.map((t) => <Notice key={t.id} track={t} />)}
+      <PeriodBar />
       <section className="panel">
         <header><h2>Balance</h2>{one ? <span className="small soft">Calculated interest is before tax, credited monthly</span>
           : <div className="legend">{tracks.map((t) => <span key={t.id}><i className="block-key" style={{ background: color(t) }} />{trackName(t)}</span>)}</div>}</header>
-        {s.history.length > 1 ? one ? <LineChart dates={s.history.map((h) => h.date)} series={[{ name: 'Balance', color: 'var(--ink)', values: s.history.map((h) => h.balance), filled: true }]}
-          marks={one.phases.filter((p) => p.from <= today).map((p) => ({ date: p.from, label: `${p.bank} ${dec(p.rate)} %` }))} />
-          : <StackChart dates={s.history.map((h) => h.date)} layers={tracks.map((t, i) => ({ name: trackName(t), color: color(t), values: s.history.map((h) => h.parts[i]) }))} />
-          : <p className="soft">The chart starts tomorrow, when there is a second day to show.</p>}
-        {!one && <p className="small soft foot">Calculated interest is before tax, credited monthly.</p>}
+        {history.length > 1 ? <>
+          {one ? <LineChart dates={history.map((h) => h.date)} series={[{ name: 'Balance', color: 'var(--ink)', values: history.map((h) => h.balance), filled: true }]}
+            marks={one.phases.filter((p, i, all) => p.from <= history.at(-1)!.date && !(all[i + 1] && all[i + 1].from <= history[0].date)).map((p) => ({ date: p.from, label: `${p.bank} ${dec(p.rate)} %` }))} />
+            : <StackChart dates={history.map((h) => h.date)} layers={tracks.map((t, i) => ({ name: trackName(t), color: color(t), values: history.map((h) => h.parts[i]) }))} />}
+          <p className="small soft foot">{period.title}: {signed(change)} with interest.{!one && ' Calculated interest is before tax, credited monthly.'}</p>
+        </> : <NoData title={period.title} soon={s.history.length < 2} />}
       </section>
       <section className="panel">
         <header><h2>Banks and rates</h2><button type="button" className="btn alt" aria-expanded={form === 'bank'} onClick={() => toggle('bank')}>Add another account</button></header>
@@ -86,9 +91,11 @@ export function SavingsView() {
         <p className="small soft tip-line">{s.linked ? `Lines marked “from your statement” are real bookings. If one is wrong, change it or do not count it; your statement stays as it is. The Sparplan is only assumed for days your statements do not cover yet.${s.tooOld ? ` ${plural(s.tooOld, 'transfer')} from before the first entry here ${s.tooOld > 1 ? 'are' : 'is'} left out.` : ''}` : <>Your statements can fill this in: on the overview, open <a className="link" href="#overview">Between your accounts</a> and choose the Tagesgeld account.</>}</p>
         {s.replaced > 0 && <p className="small soft tip-line">{plural(s.replaced, 'entry', 'entries')} by hand {s.replaced > 1 ? 'are' : 'is'} not shown, because your statements cover {s.replaced > 1 ? 'those days' : 'that day'}.</p>}
         <div className="scroll"><table className="list stacked"><tbody>
-          {(all ? s.log : s.log.slice(0, 10)).map((l, i) => <LogLine key={l.id ? `m${l.id}` : l.line ?? `${l.track}${l.date}${l.kind}${i}`} line={l} account={!one && !l.note.endsWith(nameOf(l.track)) ? nameOf(l.track) : null} />)}
+          {(all ? log : log.slice(0, 10)).map((l, i) => <LogLine key={l.id ? `m${l.id}` : l.line ?? `${l.track}${l.date}${l.kind}${i}`} line={l} account={!one && !l.note.endsWith(nameOf(l.track)) ? nameOf(l.track) : null} />)}
         </tbody></table></div>
-        {s.log.length > 10 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${s.log.length}`}</button>}
+        {!log.length && <p className="soft">No movements in {period.title}.</p>}
+        {log.length > 10 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${log.length}`}</button>}
+        <Outside count={s.log.length - log.length} what="movement" />
       </section>
     </>
   )

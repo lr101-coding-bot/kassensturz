@@ -1,37 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Flow, Place, Transfer } from '../../shared/types.ts'
-import { accountName, eur, plural, sum } from '../format.ts'
+import { accountName, eur, nice, plural, sum } from '../format.ts'
 import { useApp, useNarrow } from '../hooks.ts'
-import { Wealth } from '../wealth.tsx'
+import { PeriodBar, usePeriod } from '../period.tsx'
+import { WealthChart, WealthNow } from '../wealth.tsx'
 import { CalendarPanel, PacePanel, TilesPanel, Total } from './dashboard.tsx'
 import { storeUrl } from './page.tsx'
-import { combine, monthIndex, monthKey, periodOf, storeRows, type Mode, type Row, type When } from './period.ts'
+import { combine, periodOf, storeRows, type Row } from './period.ts'
 import { CategoryPanel, InOutPanel } from './summary.tsx'
 import { BILLS, categoryColor, groupId, StoreTable } from './table.tsx'
 
 export const UNSORTED = 'Not sorted yet'
-export interface StoresState { when: When | null; grouped: boolean; pieBills: boolean; open: Set<string> }
-
-function Stepper({ when, first, last, go }: { when: When; first: string; last: string; go: (w: When) => void }) {
-  if (when.mode === 'life') return null
-  const month = when.mode === 'month', now = month ? when.y * 12 + when.m - 1 : when.y
-  const [low, high] = month ? [monthIndex(first), monthIndex(last)] : [+first.slice(0, 4), +last.slice(0, 4)]
-  const step = (d: number) => { const n = now + d; go(month ? { ...when, y: Math.floor(n / 12), m: (n % 12) + 1 } : { ...when, y: n }) }
-  const arrow = (d: number, label: string, path: string) => (
-    <button type="button" className="step" disabled={now + d < low || now + d > high} aria-label={`${label} ${when.mode}`} onClick={() => step(d)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg></button>
-  )
-  return <>{arrow(-1, 'Previous', 'M15 5l-7 7 7 7')}{arrow(1, 'Next', 'M9 5l7 7-7 7')}</>
-}
+export interface StoresState { grouped: boolean; pieBills: boolean; open: Set<string> }
 
 export function StoresView({ view, setView, dark, goToStatements }: { view: StoresState; setView: (v: StoresState) => void; dark: boolean; goToStatements: () => void }) {
-  const { state: { spending } } = useApp()
+  const { state: { spending, wealth } } = useApp()
   const narrow = useNarrow()
   const [target, setTarget] = useState<string | null>(null)
   const { payments, stores, categories, from, upTo } = spending
-  // A removed statement can leave the chosen period outside of what is there; then the latest month shows again.
-  const at = (w: When) => (w.mode === 'year' ? `${w.y}` : monthKey(w.y, w.m)), size = view.when?.mode === 'year' ? 4 : 7
-  const valid = view.when && (view.when.mode === 'life' || (at(view.when) >= (from ?? '').slice(0, size) && at(view.when) <= (upTo ?? '').slice(0, size)))
-  const when = (valid && view.when) || { mode: 'month' as Mode, y: +(upTo ?? '').slice(0, 4), m: +(upTo ?? '').slice(5, 7) }
+  const { when, setWhen, start, end, title } = usePeriod()
   const { grouped, open } = view
 
   const shops = useMemo(() => payments.filter((p) => !stores[p.store].regular), [payments, stores])
@@ -46,7 +33,8 @@ export function StoresView({ view, setView, dark, goToStatements }: { view: Stor
   if (!from || !upTo) {
     return (
       <>
-        <Wealth />
+        <WealthNow />
+        {wealth.history.length > 0 && <><PeriodBar /><WealthChart /></>}
         <section className="panel empty">
           <h2>No statements yet</h2>
           <p>Add your bank statements and this page shows what you spent at each store, by month, year and overall.</p>
@@ -55,6 +43,8 @@ export function StoresView({ view, setView, dark, goToStatements }: { view: Stor
       </>
     )
   }
+  const top = <><WealthNow /><PeriodBar /><WealthChart /></>
+  if (start > upTo || end < from) return <>{top}<section className="panel"><h2>Spending</h2><p className="soft">Your statements cover {nice(from)} to {nice(upTo)}, so there is nothing for {title}.</p></section></>
   const period = periodOf(when, spending, narrow)
   const colorOf = (store: string) => categoryColor(categories.indexOf(stores[store].category ?? ''))
   const rows = storeRows(payments, period, colorOf)
@@ -66,21 +56,14 @@ export function StoresView({ view, setView, dark, goToStatements }: { view: Stor
   const shown = grouped ? groups : shopRows
   const unsorted = rows.filter((r) => !stores[r.name].category).sort((a, b) => b.cents - a.cents)
 
-  const go = (w: When) => setView({ ...view, when: w, open: new Set() })
-  const openMonth = (y: number, m: number) => go({ mode: 'month', y, m })
+  const openMonth = (y: number, m: number) => setWhen({ mode: 'month', y, m })
   const reveal = (id: string) => { setView({ ...view, open: new Set(open).add(id) }); setTarget(id) }
   const toggle = (id: string) => { const next = new Set(open); if (!next.delete(id)) next.add(id); setView({ ...view, open: next }) }
-  const setMode = (mode: Mode) => go({ ...when, mode, ...(mode === 'month' && monthIndex(`${when.y}-${String(when.m).padStart(2, '0')}`) > monthIndex(upTo) ? { m: +upTo.slice(5, 7) } : {}) })
 
   return (
     <>
-      <Wealth />
-      <div className="when">
-        <h2>Spending in {when.mode === 'life' ? 'your lifetime' : period.title}</h2><Stepper when={when} first={from} last={upTo} go={go} />
-        <div className="mini" role="group" aria-label="Period">
-          {([['month', 'Month'], ['year', 'Year'], ['life', 'All']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={when.mode === k} onClick={() => setMode(k)}>{l}</button>)}
-        </div>
-      </div>
+      {top}
+      <h2 className="spending">Spending in {when.mode === 'life' ? 'all years' : title}</h2>
       <Total rows={shopRows} period={period} />
       <div className="dash">
         <PacePanel when={when} shops={shops} spending={spending} bills={bills?.cents ?? 0} />

@@ -4,6 +4,7 @@ import { LineChart } from './charts.tsx'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
 import { dec, eur, nice, percent, signed, sum } from './format.ts'
 import { useApp, useNarrow } from './hooks.ts'
+import { beforeStart, NoData, Outside, PeriodBar, usePeriod, within } from './period.tsx'
 
 const KIND: Record<Trade['kind'], string> = { opening: 'Shares you had', buy: 'Bought', sell: 'Sold', plan: 'Sparplan', correction: 'Correction', moved: 'Moved' }
 const worth = (e: Etf) => Math.round(e.shares * (e.price ?? 0) * 100)
@@ -11,7 +12,10 @@ const Gain = ({ value, paid }: { value: number; paid: number }) => <>{signed(val
 
 export function PortfolioView() {
   const { state: { portfolio, wealth, savings, today }, send, edit } = useApp()
-  const { trades, history } = portfolio
+  const period = usePeriod()
+  const { trades, history } = portfolio, listed = trades.filter((t) => period.has(t.date)), shown = within(history, period)
+  const then = beforeStart(history, period.start) ?? { value: 0, paid: 0 }, last = shown.at(-1)
+  const paidIn = last ? last.paid - then.paid : 0, gained = last ? last.value - then.value - paidIn : 0
   const there = (e: Etf) => e.shares > 0.0005 || e.planCents > 0 || !trades.some((t) => t.etf === e.id)
   const etfs = portfolio.etfs.filter(there), sold = portfolio.etfs.filter((e) => !there(e))
   const narrow = useNarrow()
@@ -69,9 +73,13 @@ export function PortfolioView() {
         <div><dd>{signed(value - paid)}</dd><dt>{value >= paid ? 'Gain' : 'Loss'}{paid > 0 && ` (${percent((value / paid - 1) * 100)})`}</dt></div>
         <div><dd>{eur(plan, 0)}</dd><dt>Sparplan a month</dt></div>
       </dl>
+      <PeriodBar />
       <section className="panel">
         <header><h2>Balance</h2><div className="legend"><span><i style={{ background: 'var(--ink)' }} />Value</span><span><i style={{ background: 'var(--c4)' }} />Paid in</span></div></header>
-        {history.length > 1 ? <LineChart dates={history.map((h) => h.date)} series={[{ name: 'Value', color: 'var(--ink)', values: history.map((h) => h.value), filled: true }, { name: 'Paid in', color: 'var(--c4)', values: history.map((h) => h.paid) }]} />
+        {shown.length > 1 ? <>
+          <LineChart dates={shown.map((h) => h.date)} series={[{ name: 'Value', color: 'var(--ink)', values: shown.map((h) => h.value), filled: true }, { name: 'Paid in', color: 'var(--c4)', values: shown.map((h) => h.paid) }]} />
+          <p className="small soft foot">{period.title}: {signed(paidIn)} paid in, {signed(gained)} from prices.</p>
+        </> : history.length > 1 ? <NoData title={period.title} soon={false} />
           : <p className="soft">{trades.length ? 'So far everything here is from today, so the chart starts tomorrow. To see earlier days, click the date under Purchases and enter when you bought.' : 'The chart starts with your first purchase.'}</p>}
       </section>
       <section className="panel">
@@ -101,7 +109,7 @@ export function PortfolioView() {
           </LineForm>
         )}
         <div className="scroll"><table className="list stacked"><thead><tr><th>Date</th><th>What</th><th className="num">Shares</th><th className="num">Amount</th><th /></tr></thead><tbody>
-          {(all ? trades : trades.slice(0, 8)).map((t) => {
+          {(all ? listed : listed.slice(0, 8)).map((t) => {
             const name = portfolio.etfs.find((e) => e.id === t.etf)?.name, change = (field: string) => (v: unknown) => edit('trade.set', { id: t.id, field, value: v }), read = t.source != null, fixed = t.kind === 'correction' || read || !!t.adjusted
             return (
               <tr key={t.id}>
@@ -114,7 +122,9 @@ export function PortfolioView() {
             )
           })}
         </tbody></table></div>
-        {trades.length > 8 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${trades.length}`}</button>}
+        {!listed.length && <p className="soft">No purchases in {period.title}.</p>}
+        {listed.length > 8 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${listed.length}`}</button>}
+        <Outside count={trades.length - listed.length} what="purchase" />
         <p className="small soft hint">Estimated shares come from the Sparplan amount and that day’s price. Click the number and enter what your bank shows to settle it. Or add the Wertpapierabrechnung under Statements: it replaces the estimate.</p>
       </section>
     </>
