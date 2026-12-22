@@ -71,22 +71,30 @@ export function savePrices(db: Db, quote: Quote) {
   })
 }
 
+/** ISINs without a listing, and when they were last looked for. Looking takes several requests. */
+const missing = new WeakMap<PriceSource, Map<string, number>>()
+const LOOK_AGAIN = 2 * 3600_000
+
 /** Returns the names of ETFs whose price could not be read; the others are up to date. */
 export async function refreshPrices(db: Db, source: PriceSource): Promise<string[]> {
   const failed: string[] = []
   const { etfs, trades } = loadPortfolio(db, berlinDate(new Date()))
   // What was sold completely needs no new prices.
   const wanted = etfs.filter((e) => e.shares > 0.0005 || e.planCents || !trades.some((t) => t.etf === e.id))
-  for (const { symbol, name, isin } of new Map(wanted.map((e) => [e.symbol, e])).values()) {
+  const nowhere = missing.get(source) ?? missing.set(source, new Map()).get(source)!
+  await Promise.all([...new Map(wanted.map((e) => [e.symbol, e])).values()].map(async ({ symbol, name, isin }) => {
     const last = db.get('SELECT MAX(date) AS d FROM prices WHERE symbol = ? AND manual = 0', symbol)?.d
     const recent = last && Date.now() - Date.parse(last) < 20 * 864e5
     try {
       if (symbol === isin && isin.length === 12) {
+        if (Date.now() - (nowhere.get(isin) ?? 0) < LOOK_AGAIN) { failed.push(name); return }
+        nowhere.set(isin, Date.now())
         const quote = await source.find(isin)
+        nowhere.delete(isin)
         savePrices(db, quote)
         db.run('UPDATE etfs SET symbol = ? WHERE isin = ?', quote.symbol, isin)
       } else savePrices(db, await source.history(symbol, recent ? '1mo' : '10y'))
     } catch { failed.push(name) }
-  }
-  return failed
+  }))
+  return failed.sort()
 }

@@ -10,7 +10,7 @@ import { homePath } from './nextcloud.ts'
 import { bookings, holderNames } from './spending.ts'
 
 export interface NewFile { name: string; bytes: Uint8Array; source: FileInfo['source']; path?: string; etag?: string }
-export type Outcome = { result: 'added'; bookings: number; depot?: DepotDocument } | { result: 'known' } | { result: 'failed'; error: string }
+export type Outcome = { result: 'added'; bookings: number; depot?: DepotDocument } | { result: 'known'; hash: string } | { result: 'failed'; error: string }
 
 /** Kept only while a PDF cannot be read, so that its layout can be taught */
 const KEEP_BYTES = 5 * 1024 * 1024
@@ -22,17 +22,25 @@ const NOT_AN_ACCOUNT = /depot (?:document|list)/
 interface SavedFormat extends Format { id: number }
 const loadFormats = (db: Db): SavedFormat[] => db.all('SELECT id, rule FROM formats ORDER BY id DESC').map((r) => ({ ...JSON.parse(r.rule), id: r.id }))
 
-export async function addFile(db: Db, file: NewFile, now: string): Promise<Outcome> {
+export const addFile = async (db: Db, file: NewFile, now: string): Promise<Outcome> => (await openNew(db, file, now))()
+
+/**
+ * Reads a file, and returns how to save it, so that many can be saved in one go. `there` are the paths that exist in
+ * Nextcloud: a copy in a second folder does not take the place of the first one.
+ */
+export async function openNew(db: Db, file: NewFile, now: string, there?: Set<string>): Promise<() => Outcome> {
   const hash = createHash('sha256').update(file.bytes).digest('hex')
-  const known = db.get('SELECT id, error, closing, depot FROM files WHERE hash = ?', hash)
-  if (known && !known.error) {
-    if (file.path) db.run('UPDATE files SET path = ?, etag = ? WHERE id = ?', file.path, file.etag ?? null, known.id)
+  const find = () => db.get('SELECT id, path, closing, depot FROM files WHERE hash = ? AND error IS NULL', hash)
+  const keep = (known: Record<string, any>, closing?: number | null): Outcome => {
+    if (file.path && !(known.path && there?.has(known.path))) db.run('UPDATE files SET path = ?, etag = ? WHERE id = ?', file.path, file.etag ?? null, known.id)
+    if (closing != null) db.run('UPDATE files SET closing = ? WHERE id = ?', closing, known.id)
+    return { result: 'known', hash }
+  }
+  const known = find()
+  if (known) {
     // Files read before balances were kept: add the balance now.
-    if (known.closing == null && !known.depot) {
-      const again = (await readFile(file.name, file.bytes).catch(() => null))?.statement
-      if (again?.closingCents != null) db.run('UPDATE files SET closing = ? WHERE id = ?', again.closingCents, known.id)
-    }
-    return { result: 'known' }
+    const again = known.closing == null && !known.depot ? (await readFile(file.name, file.bytes).catch(() => null))?.statement : null
+    return () => keep(known, again?.closingCents)
   }
   let statement: (Statement & { format?: Format }) | undefined, depot: DepotDocument | undefined, error: string | null = null
   try {
@@ -41,7 +49,10 @@ export async function addFile(db: Db, file: NewFile, now: string): Promise<Outco
     if (!(e instanceof StatementError)) console.error(`Could not read a ${file.name.split('.').at(-1)} file:`, e)
     error = e instanceof StatementError ? e.message : 'The file could not be read.'
   }
-  db.transaction(() => {
+  return () => db.transaction(() => {
+    // The same file may have been saved in the meantime.
+    const same = find()
+    if (same) return keep(same)
     // A failed file is tried again after an update may have brought its parser. A changed file replaces its old version.
     db.run('DELETE FROM files WHERE hash = ? OR (path IS NOT NULL AND path = ? AND (error IS NOT NULL OR ? IS NOT NULL))', hash, file.path ?? null, error ? null : 'ok')
     const id = store(db, file, hash, now, statement ?? null, error)
@@ -49,8 +60,8 @@ export async function addFile(db: Db, file: NewFile, now: string): Promise<Outco
     if (error && isPdf(file.bytes) && file.bytes.length <= KEEP_BYTES && !HOPELESS.test(error)) db.run('UPDATE files SET content = ? WHERE id = ?', file.bytes, id)
     const format = (statement?.format as SavedFormat | undefined)?.id
     if (format) db.run('UPDATE files SET format = ? WHERE id = ?', format, id)
+    return depot ? { result: 'added', bookings: 0, depot } : statement ? { result: 'added', bookings: statement.entries.length } : { result: 'failed', error: error! }
   })
-  return depot ? { result: 'added', bookings: 0, depot } : statement ? { result: 'added', bookings: statement.entries.length } : { result: 'failed', error: error! }
 }
 
 export function store(db: Db, file: Omit<NewFile, 'bytes'>, hash: string, now: string, s: Statement | null, error: string | null) {

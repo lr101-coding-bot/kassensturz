@@ -1,16 +1,13 @@
 import { daysIn, iso } from '../../shared/dates.ts'
 import type { Payment, Spending } from '../../shared/types.ts'
-import { LONG_MONTHS, MONTHS } from '../format.ts'
+import { MONTHS } from '../format.ts'
 import type { When } from '../period.tsx'
-
 
 /** One period cut into the columns of the store table. */
 export interface Period {
-  title: string
   has: (date: string) => boolean
   /** The stretch it is compared with: only as many days as the current period has had so far */
   before: ((date: string) => boolean) | null
-  beforeName: string
   columns: string[]
   columnOf: (date: string) => number
   columnName: (i: number) => string
@@ -33,9 +30,9 @@ export function periodOf({ mode, y, m }: When, s: Spending, narrow: boolean): Pe
     const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1]
     const beforeKey = monthKey(py, pm), limit = unfinished ? beforeKey + last.slice(7) : beforeKey + '-31'
     const shared = {
-      title: `${LONG_MONTHS[m - 1]} ${y}`, has: (d: string) => d.startsWith(key),
+      has: (d: string) => d.startsWith(key),
       before: beforeKey >= first.slice(0, 7) ? (d: string) => d.startsWith(beforeKey) && d <= limit : null,
-      beforeName: unfinished ? `1–${+last.slice(8)} ${MONTHS[pm - 1]}` : LONG_MONTHS[pm - 1], months: 1, unfinished,
+      months: 1, unfinished,
     }
     if (narrow) {
       const starts = Array.from({ length: Math.ceil(n / 7) }, (_, i) => i * 7 + 1)
@@ -50,14 +47,13 @@ export function periodOf({ mode, y, m }: When, s: Spending, narrow: boolean): Pe
   if (mode === 'year') {
     const unfinished = last.startsWith(String(y)) && last.slice(5) < '12-31', limit = `${y - 1}${unfinished ? last.slice(4) : '-12-31'}`
     return {
-      title: String(y), has: (d) => d.startsWith(String(y)), before: y - 1 >= +first.slice(0, 4) ? (d) => d.startsWith(String(y - 1)) && d <= limit : null,
-      beforeName: unfinished ? `1 Jan–${+last.slice(8)} ${MONTHS[+last.slice(5, 7) - 1]} ${y - 1}` : String(y - 1),
+      has: (d) => d.startsWith(String(y)), before: y - 1 >= +first.slice(0, 4) ? (d) => d.startsWith(String(y - 1)) && d <= limit : null,
       columns: narrow ? letters : MONTHS, columnOf: (d) => +d.slice(5, 7) - 1, columnName: (i) => `${MONTHS[i]} ${y}`, showLabel: () => true, shaded: [],
       months: (unfinished ? +last.slice(5, 7) : 12) - (first.startsWith(String(y)) ? +first.slice(5, 7) - 1 : 0), unfinished,
     }
   }
   const from = +first.slice(0, 4), years = +last.slice(0, 4) - from + 1
-  const life = { title: 'Lifetime', has: () => true, before: null, beforeName: '', months: monthIndex(last) - monthIndex(first) + 1, unfinished: false }
+  const life = { has: () => true, before: null, months: monthIndex(last) - monthIndex(first) + 1, unfinished: false }
   if (narrow || years > 5) {
     return { ...life, columns: Array.from({ length: years }, (_, i) => (years > 6 && narrow ? `’${(from + i) % 100}` : String(from + i))), columnOf: (d) => +d.slice(0, 4) - from, columnName: (i) => String(from + i), showLabel: (i) => years <= 6 || !narrow || i % 2 === 0, shaded: [] }
   }

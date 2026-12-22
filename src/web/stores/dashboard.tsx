@@ -1,9 +1,9 @@
-import { daysIn, iso } from '../../shared/dates.ts'
+import { daysIn } from '../../shared/dates.ts'
 import type { Payment, Spending } from '../../shared/types.ts'
 import { Pace, type PaceLine } from '../charts.tsx'
-import { eur, LONG_MONTHS, MONTHS, dec, sum } from '../format.ts'
+import { eur, LONG_MONTHS, MONTHS, sum } from '../format.ts'
 import { useNarrow, useSize } from '../hooks.ts'
-import { monthIndex, monthKey, range, type Period, type Row } from './period.ts'
+import { monthKey, range, type Row } from './period.ts'
 import type { When } from '../period.tsx'
 
 const running = (values: number[]) => { let t = 0; return values.map((v) => (t += v)) }
@@ -119,74 +119,5 @@ export function TilesPanel({ rows, grouped, bills, compared, onPick, onBills, se
       ) : <p className="soft" ref={ref}>Nothing spent in stores.</p>}
       {bills > 0 && <button type="button" className="billbar" onClick={onBills}><b>Regular bills</b><span>{eur(bills)}</span></button>}
     </section>
-  )
-}
-
-/** Yellow gets stronger with the amount. In dark mode the middle tones are skipped: no text colour is readable on them. */
-function heat(cents: number, max: number, dark: boolean) {
-  if (cents <= 0) return {}
-  let p = Math.round(12 + 88 * Math.sqrt(Math.min(1, cents / max)))
-  if (dark && p > 42 && p < 60) p = p < 51 ? 42 : 60
-  return { background: `color-mix(in srgb, var(--brand) ${p}%, var(--panel))`, color: dark && p >= 60 ? 'var(--on-brand)' : undefined }
-}
-
-export function CalendarPanel({ when, shops, spending, dark, open }: { when: When; shops: Payment[]; spending: Spending; dark: boolean; open: (y: number, m: number) => void }) {
-  const narrow = useNarrow()
-  const { mode, y, m } = when, { first, last } = range(spending)
-  let body
-  if (mode === 'month') {
-    const n = daysIn(y, m), offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7
-    const days = Array.from({ length: n }, (_, i) => { const date = iso(y, m, i + 1), list = shops.filter((p) => p.date === date); return { date, list, cents: sum(list, (p) => p.cents) } })
-    const max = Math.max(...days.map((d) => d.cents), 1)
-    body = (
-      <div className="cal month">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="wd">{d}</div>)}
-        {days.map((d, i) => {
-          const off = d.date > last
-          return (
-            <div key={d.date} className={off ? 'day off' : 'day'} style={{ gridColumn: i ? undefined : offset + 1, ...heat(d.cents, max, dark) }}
-              data-tip={[off ? 'No statement yet' : eur(d.cents), `${i + 1} ${LONG_MONTHS[m - 1]}`, ...d.list.map((p) => `${p.store} ${eur(p.cents)}`)].join('\n')}>
-              <span>{i + 1}</span><b>{d.cents ? dec(d.cents / 100, 0) + (narrow ? '' : '\u00a0€') : ''}</b>
-            </div>
-          )
-        })}
-      </div>
-    )
-  } else {
-    const years = mode === 'year' ? [y] : Array.from({ length: +last.slice(0, 4) - +first.slice(0, 4) + 1 }, (_, i) => +first.slice(0, 4) + i)
-    const byMonth = new Map<string, number>()
-    for (const p of shops) byMonth.set(p.date.slice(0, 7), (byMonth.get(p.date.slice(0, 7)) ?? 0) + p.cents)
-    const max = Math.max(...years.flatMap((yy) => MONTHS.map((_, i) => byMonth.get(monthKey(yy, i + 1)) ?? 0)), 1)
-    const cell = (yy: number, i: number) => {
-      const cents = byMonth.get(monthKey(yy, i + 1)) ?? 0, index = yy * 12 + i
-      return (
-        <button key={i} type="button" className="day" disabled={index < monthIndex(first) || index > monthIndex(last)} onClick={() => open(yy, i + 1)} style={heat(cents, max, dark)}
-          aria-label={`${LONG_MONTHS[i]} ${yy}, ${eur(cents)}`} data-tip={`${eur(cents)}\n${LONG_MONTHS[i]} ${yy}`}>
-          {mode === 'year' && <span>{MONTHS[i]}</span>}<b>{cents ? dec(cents / 100, 0) + (mode === 'life' || narrow ? '' : '\u00a0€') : ''}</b>
-        </button>
-      )
-    }
-    body = mode === 'year' ? <div className="cal year">{MONTHS.map((_, i) => cell(y, i))}</div> : (
-      <div className="cal life">
-        <div />{MONTHS.map((x) => <div key={x} className="wd">{x[0]}</div>)}
-        {years.flatMap((yy) => [<div key={yy} className="yr">{`’${String(yy % 100).padStart(2, '0')}`}</div>, <div key={`${yy}m`} className="months">{MONTHS.map((_, i) => cell(yy, i))}</div>])}
-      </div>
-    )
-  }
-  return (
-    <section className="panel when-spent">
-      <header><h2>Calendar</h2><p className="small soft">{mode === 'month' ? 'What you spent each day' : `Click a month to open it${mode === 'life' ? '; amounts in €' : ''}`}</p></header>
-      {body}
-    </section>
-  )
-}
-
-/** "812,40 € in stores, 95 € less than 1–22 Nov" */
-export function Total({ rows, period }: { rows: Row[]; period: Period }) {
-  const now = sum(rows, (r) => r.cents), before = sum(rows, (r) => r.before), d = now - before
-  return (
-    <p className="total">
-      <b>{eur(now)}</b> in stores{period.before && before > 0 && `, ${Math.abs(d) < 50 ? 'the same as' : `${eur(Math.abs(d), 0)} ${d > 0 ? 'more' : 'less'} than`} ${period.beforeName}`}
-    </p>
   )
 }

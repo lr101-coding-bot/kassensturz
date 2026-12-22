@@ -75,13 +75,14 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
   // `counted` is the part of the accrued interest that the sums already have.
   let balance = opening, accrued = 0, counted = 0, total = 0, year = 0
   const earn = (cents: number, d: string) => { total += cents; if (d.slice(0, 4) === today.slice(0, 4)) year += cents }
+  const bookedOn = joined.map((a) => Map.groupBy(a.bookings, (b) => b.date))
   const log: SavingsLine[] = [], push = (l: Omit<SavingsLine, 'track'>) => log.push({ ...l, track })
   for (let d = start; d <= today; d = addDays(d, 1)) {
     const { bank, phase } = at(d)
     const isReal = covered(d)
     const before = log.length
     if (isReal) {
-      for (const a of joined) for (const b of a.bookings) if (b.date === d) {
+      for (const [i, a] of joined.entries()) for (const b of bookedOn[i].get(d) ?? []) {
         const interest = b.cents > 0 && INTEREST.test(`${b.kind} ${b.name} ${b.text}`)
         if (interest && !b.skipped) { earn(b.cents - counted, d); accrued = counted = 0 }
         push({ date: d, cents: b.cents, note: interest ? `Interest, ${a.bank}` : b.name || b.kind || 'Booking', kind: 'transfer', ...marks(b) })

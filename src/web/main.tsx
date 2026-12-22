@@ -165,7 +165,7 @@ function App() {
         <main>
           {state.demo && <div className="demo"><span>You are looking at made-up data.</span><Confirm sure="Remove all demo data, also what I changed" onConfirm={() => void act('DELETE', '/demo')}>Start with my own</Confirm></div>}
           {store != null && <StorePage key={store} name={store} back={() => { location.hash = 'overview' }} />}
-          {tab === 'Overview' && store == null && <StoresView view={stores} setView={setStores} dark={dark} goToStatements={() => { location.hash = 'statements' }} />}
+          {tab === 'Overview' && store == null && <StoresView view={stores} setView={setStores} goToStatements={() => { location.hash = 'statements' }} />}
           {tab === 'Accounts' && <AccountsView />}
           {tab === 'Portfolio' && <PortfolioView />}
           {tab === 'Tagesgeld' && <SavingsView />}

@@ -1,7 +1,7 @@
 import { addDays, daysIn } from '../shared/dates.ts'
 import type { State } from '../shared/types.ts'
-import { LONG_MONTHS } from './format.ts'
-import { useApp } from './hooks.ts'
+import { LONG_MONTHS, MONTHS } from './format.ts'
+import { useApp, useNarrow } from './hooks.ts'
 
 export type Mode = 'month' | 'year' | 'life'
 export interface When { mode: Mode; y: number; m: number }
@@ -35,8 +35,11 @@ function reach({ spending, wealth, savings, portfolio, today }: State) {
 
 /** Month, year or everything, for the whole page and all pages. It stays in sight while scrolling. */
 export function PeriodBar() {
+  const { state: { today } } = useApp()
+  const narrow = useNarrow()
   const { when, setWhen, first, last, title } = usePeriod()
-  const { mode, y, m } = when, now = mode === 'month' ? y * 12 + m - 1 : y
+  const current = { y: +today.slice(0, 4), m: +today.slice(5, 7) }
+  const { mode, y, m } = when, isCurrent = mode === 'life' || (y === current.y && (mode === 'year' || m === current.m)), now = mode === 'month' ? y * 12 + m - 1 : y
   const of = (n: number): When => (mode === 'month' ? { mode, y: Math.floor(n / 12), m: (n % 12) + 1 } : { mode, y: n, m })
   const open = (w: When) => { const s = spanOf(w); return s.start <= last && s.end >= first }
   const arrow = (d: number, label: string, path: string) => (
@@ -50,8 +53,9 @@ export function PeriodBar() {
   return (
     <div className="period-bar">
       {mode !== 'life' && arrow(-1, 'Previous', 'M15 5l-7 7 7 7')}
-      <b aria-live="polite">{title}</b>
+      <b className={mode} aria-live="polite">{mode === 'month' && narrow ? `${MONTHS[m - 1]} ${y}` : title}</b>
       {mode !== 'life' && arrow(1, 'Next', 'M9 5l7 7-7 7')}
+      {!isCurrent && <button type="button" className="today" aria-label={`Go to the current ${mode}`} onClick={() => setWhen({ mode, ...current })}>Today</button>}
       <div className="mini" role="group" aria-label="Period">
         {([['month', 'Month'], ['year', 'Year'], ['life', 'All']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}>{l}</button>)}
       </div>

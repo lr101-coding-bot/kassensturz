@@ -15,8 +15,8 @@ import { clearDemo } from './demo.ts'
 import { addEtf, edits, type Body } from './edits.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
-import { addFile, excludedPaths, excluder, formatList, loadFiles, readAgain, type Outcome } from './files.ts'
-import { homePath, MAX_BYTES, Nextcloud, type Connection } from './nextcloud.ts'
+import { addFile, openNew, excludedPaths, excluder, formatList, loadFiles, readAgain, type Outcome } from './files.ts'
+import { AT_ONCE, homePath, MAX_BYTES, Nextcloud, type Connection } from './nextcloud.ts'
 import { learnFrom, openTeach, tryTeach } from './teach.ts'
 import { loadPortfolio, runPlans } from './portfolio.ts'
 import { addSecurities } from './securities.ts'
@@ -146,11 +146,17 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
 
   /** Failed files that need no other try until the file, the taught layouts or the app change */
   const tried = new Set<string>()
+  /** Files with the same content as one that was read from another place, which its hash names */
+  const copies = new Map<string, string>()
+  /** Saving takes the disk about as long for one file as for many. */
+  const TOGETHER = 25
 
   api.post('/refresh', (c) => alone(async () => {
     const cloud = connection()
     const outcomes: Outcome[] = [], before = bookings(db).length
     let problem = '', found = 0
+    // Meanwhile the prices load.
+    const priced = refreshPrices(db, prices).then((failed) => ({ failed }), (error: unknown) => ({ error }))
     if (cloud) {
       try {
         const nc = new Nextcloud(cloud)
@@ -160,13 +166,41 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
         const there = new Set(files.map((f) => f.path))
         for (const f of db.all(`SELECT id, path FROM files WHERE source = 'nextcloud' AND error IS NOT NULL`)) if (!there.has(f.path)) db.run('DELETE FROM files WHERE id = ?', f.id)
         const layouts = db.all('SELECT id FROM formats ORDER BY id').map((r) => r.id).join()
+        const wanted: { f: (typeof files)[number]; attempt: string; id?: number }[] = []
         for (const f of files) {
-          const old = f.etag ? db.get('SELECT error, content FROM files WHERE path = ? AND etag = ?', f.path, f.etag) : undefined
+          const old = f.etag ? db.get('SELECT id, error, content IS NOT NULL AS kept FROM files WHERE path = ? AND etag = ?', f.path, f.etag) : undefined
           const attempt = `${f.path}|${f.etag}|${layouts}`
           if (old && (!old.error || tried.has(attempt))) continue
-          const bytes = (old?.content as Uint8Array | null | undefined) ?? await nc.download(f.path)
-          tried.add(attempt)
-          outcomes.push(bytes ? await addFile(db, { name: f.name, path: f.path, etag: f.etag, source: 'nextcloud', bytes }, today()) : { result: 'failed', error: `${f.name} is larger than 20 MB.` })
+          const copy = copies.get(`${f.path}|${f.etag}`)
+          if (f.etag && copy && db.get('SELECT 1 FROM files WHERE hash = ? AND error IS NULL', copy)) continue
+          wanted.push({ f, attempt, id: old?.kept ? old.id : undefined })
+        }
+        const opened: (() => void)[] = []
+        let size = 0
+        const save = () => { size = 0; db.transaction(() => { for (const one of opened.splice(0)) one() }) }
+        const load = async ({ f, id }: (typeof wanted)[number]) => (id != null && (db.get('SELECT content FROM files WHERE id = ?', id)?.content as Uint8Array | null | undefined)) || nc.download(f.path)
+        // Only a few are on their way at a time, or hundreds of files would be in memory together.
+        const loading: Promise<{ bytes: Uint8Array | null } | { error: unknown }>[] = []
+        try {
+          for (const [i, { f, attempt }] of wanted.entries()) {
+            while (loading.length < Math.min(wanted.length, i + AT_ONCE)) loading.push(load(wanted[loading.length]).then((bytes) => ({ bytes }), (error: unknown) => ({ error })))
+            const got = await loading[i]
+            delete loading[i]
+            if ('error' in got) throw got.error
+            const bytes = got.bytes
+            const finish = bytes ? await openNew(db, { name: f.name, path: f.path, etag: f.etag, source: 'nextcloud', bytes }, today(), there) : null
+            opened.push(() => {
+              const outcome: Outcome = finish?.() ?? { result: 'failed', error: `${f.name} is larger than 20 MB.` }
+              if (outcome.result === 'known') copies.set(`${f.path}|${f.etag}`, outcome.hash)
+              tried.add(attempt)
+              outcomes.push(outcome)
+            })
+            size += bytes?.length ?? 0
+            if (opened.length >= TOGETHER || size > MAX_BYTES) save()
+          }
+        } finally {
+          // What was read before a problem stays.
+          save()
         }
       } catch (e) {
         if (!(e instanceof UserError)) throw e
@@ -174,11 +208,13 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
       }
     }
     await addToPortfolio(outcomes)
-    const failed = await refreshPrices(db, prices)
+    const quotes = await priced
+    if ('error' in quotes) throw quotes.error
+    const { failed } = quotes
     if (outcomes.length) db.forgetUndo()
     const read = summary(outcomes, before) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up under Statements.')
-    const priced = failed.length ? `No new price for ${failed.join(', ')}.` : db.get('SELECT 1 FROM etfs') ? 'Prices are up to date.' : ''
-    return reply(c, [read, problem, priced].filter(Boolean).join(' '))
+    const news = failed.length ? `No new price for ${failed.join(', ')}.` : db.get('SELECT 1 FROM etfs') ? 'Prices are up to date.' : ''
+    return reply(c, [read, problem, news].filter(Boolean).join(' '))
   }))
   api.post('/statements', bodyLimit({ maxSize: 5 * MAX_BYTES }), (c) => alone(async () => {
     const files = [(await c.req.parseBody({ all: true })).file].flat().filter((f) => f instanceof File)

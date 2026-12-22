@@ -58,3 +58,30 @@ test('unread files: kept by folder, gone once their layout is taught, and folder
     assert.deepEqual(unread((await send('POST', '/refresh')).state), [], 'files deleted in Nextcloud leave the list')
   } finally { cloud.close() }
 })
+
+test('a refresh asks for several things at once, survives a dropped connection and loads a copy only once', async () => {
+  const csv = (day: number) => new TextEncoder().encode(`IBAN;DE12500105170000000001\nBank;DKB\n\nBuchung;Name;Buchungstext;Verwendungszweck;Betrag;Saldo\n${String(day).padStart(2, '0')}.02.2026;ALDI;Lastschrift;x;-${day},00;${100 - day},00\n`)
+  const files = new Map<string, Uint8Array>(Array.from({ length: 28 }, (_, i) => [`Bank/${i % 9}/s${i}.csv`, csv(i + 1)] as const))
+  files.set('Bank/Kopie/s0.csv', csv(1))
+  const { url, seen, close } = await fakeCloud(files)
+  try {
+    const db = new Db(':memory:')
+    const app = createApp({ db, today: () => '2026-03-10', prices: { history: async () => { throw new Error() }, find: async () => { throw new Error() } }, nextcloud: { url, user: 'erika', password: 'x', folder: 'Bank' } })
+    const refresh = async () => (await (await app.request('http://a/api/refresh', { method: 'POST', headers: { 'x-kassensturz': '1' } })).json()) as { message: string; state: State }
+    seen.drop = 1
+    const first = await refresh()
+    assert.match(first.message, /^28 new statements read, 28 bookings added\.$/)
+    assert.ok(seen.most > 1 && seen.most <= 6, `${seen.most} at once`)
+    seen.downloads = 0
+    assert.match((await refresh()).message, /No new statements/)
+    assert.equal(seen.downloads, 0, 'neither the files nor the copy')
+    const paths = () => db.all('SELECT path FROM files WHERE hash = (SELECT hash FROM files WHERE path LIKE ?)', '%s0.csv').map((r) => r.path)
+    assert.match(paths().join(), /\/0\/s0\.csv$/, 'the first one keeps its place')
+    files.delete('Bank/0/s0.csv')
+    files.set('Bank/Neu/s0.csv', csv(1))
+    await refresh()
+    assert.match(paths().join(), /\/Neu\/s0\.csv$/, 'a moved file is followed')
+    seen.drop = 9
+    assert.match((await refresh()).message, /cannot be reached/)
+  } finally { close() }
+})

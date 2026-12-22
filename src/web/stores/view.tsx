@@ -4,21 +4,21 @@ import { accountName, eur, nice, plural, sum } from '../format.ts'
 import { useApp, useNarrow } from '../hooks.ts'
 import { PeriodBar, usePeriod } from '../period.tsx'
 import { WealthChart, WealthNow } from '../wealth.tsx'
-import { CalendarPanel, PacePanel, TilesPanel, Total } from './dashboard.tsx'
+import { PacePanel, TilesPanel } from './dashboard.tsx'
 import { storeUrl } from './page.tsx'
 import { combine, periodOf, storeRows, type Row } from './period.ts'
-import { CategoryPanel, InOutPanel } from './summary.tsx'
+import { CategoryPanel } from './summary.tsx'
 import { BILLS, categoryColor, groupId, StoreTable } from './table.tsx'
 
 export const UNSORTED = 'Not sorted yet'
 export interface StoresState { grouped: boolean; pieBills: boolean; open: Set<string> }
 
-export function StoresView({ view, setView, dark, goToStatements }: { view: StoresState; setView: (v: StoresState) => void; dark: boolean; goToStatements: () => void }) {
+export function StoresView({ view, setView, goToStatements }: { view: StoresState; setView: (v: StoresState) => void; goToStatements: () => void }) {
   const { state: { spending, wealth } } = useApp()
   const narrow = useNarrow()
   const [target, setTarget] = useState<string | null>(null)
   const { payments, stores, categories, from, upTo } = spending
-  const { when, setWhen, start, end, title } = usePeriod()
+  const { when, start, end, title } = usePeriod()
   const { grouped, open } = view
 
   const shops = useMemo(() => payments.filter((p) => !stores[p.store].regular), [payments, stores])
@@ -56,23 +56,18 @@ export function StoresView({ view, setView, dark, goToStatements }: { view: Stor
   const shown = grouped ? groups : shopRows
   const unsorted = rows.filter((r) => !stores[r.name].category).sort((a, b) => b.cents - a.cents)
 
-  const openMonth = (y: number, m: number) => setWhen({ mode: 'month', y, m })
   const reveal = (id: string) => { setView({ ...view, open: new Set(open).add(id) }); setTarget(id) }
   const toggle = (id: string) => { const next = new Set(open); if (!next.delete(id)) next.add(id); setView({ ...view, open: next }) }
 
   return (
     <>
       {top}
-      <h2 className="spending">Spending in {when.mode === 'life' ? 'all years' : title}</h2>
-      <Total rows={shopRows} period={period} />
       <div className="dash">
         <PacePanel when={when} shops={shops} spending={spending} bills={bills?.cents ?? 0} />
-        <TilesPanel rows={shown} grouped={grouped} bills={bills?.cents ?? 0} compared={shopRows.some((r) => r.before)} onPick={(n) => { if (grouped) reveal(groupId(n)); else location.hash = storeUrl(n) }} onBills={() => reveal(BILLS)}
-          setGrouped={(g) => setView({ ...view, grouped: g, open: new Set() })} />
-        <CalendarPanel when={when} shops={shops} spending={spending} dark={dark} open={openMonth} />
         <CategoryPanel groups={view.pieBills ? groupsOf(rows) : groups} bills={bills?.cents ?? 0} withBills={view.pieBills} setWithBills={(on) => setView({ ...view, pieBills: on })}
           onPick={(n) => { const id = groups.some((g) => g.name === n) ? groupId(n) : BILLS; setView({ ...view, grouped: true, open: new Set([id]) }); setTarget(id) }} />
-        <InOutPanel when={when} spending={spending} open={openMonth} />
+        <TilesPanel rows={shown} grouped={grouped} bills={bills?.cents ?? 0} compared={shopRows.some((r) => r.before)} onPick={(n) => { if (grouped) reveal(groupId(n)); else location.hash = storeUrl(n) }} onBills={() => reveal(BILLS)}
+          setGrouped={(g) => setView({ ...view, grouped: g, open: new Set() })} />
       </div>
       <section className="panel">
         {unsorted.length > 0 && (

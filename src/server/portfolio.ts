@@ -1,4 +1,4 @@
-import { addDays, daysBetween, nextMonth } from '../shared/dates.ts'
+import { addDays, daysBetween, nextMonth, upTo } from '../shared/dates.ts'
 import type { Etf, Portfolio, Trade } from '../shared/types.ts'
 import type { Db } from './db.ts'
 import { combine, documents, type Own } from './holdings.ts'
@@ -6,7 +6,7 @@ import { combine, documents, type Own } from './holdings.ts'
 interface Price { date: string; price: number; manual: number }
 
 const pricesOf = (db: Db, symbol: string) => db.all<Price>('SELECT date, price, manual FROM prices WHERE symbol = ? ORDER BY date', symbol)
-const lastUpTo = (prices: Price[], date: string) => prices.findLast((p) => p.date <= date)
+const lastUpTo = (prices: Price[], date: string) => upTo(prices, date)
 
 /** Adds every Sparplan purchase that is due, at the price of its day or the next trading day, marked as estimated. */
 export function runPlans(db: Db, today: string) {
@@ -77,7 +77,9 @@ export function loadPortfolio(db: Db, today: string): Portfolio & { valueAt: Val
       paidCents: mine.reduce((s, t) => s + t.cents, 0), planCents: e.plan_cents, planDay: e.plan_day, planNext: e.plan_next,
     }
   })
-  const valueAt: ValueAt = (date) => {
+  const values = new Map<string, ReturnType<ValueAt>>()
+  const valueAt: ValueAt = (date) => values.get(date) ?? values.set(date, worthOn(date)).get(date)!
+  const worthOn: ValueAt = (date) => {
     const done = trades.filter((t) => t.date <= date)
     let value = 0
     for (const e of etfs) {

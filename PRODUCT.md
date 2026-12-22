@@ -33,11 +33,10 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - English UI, German bank terms kept, amounts formatted 1.234,56 € (confirmed).
 - Overview: key figures first, then all money together as a stacked chart (bank accounts, Tagesgeld, portfolio), then spending (confirmed).
 - A store opens its own page; only categories and regular bills unfold in the table (confirmed).
-- Overview, below Pace and Calendar: a pie by category (confirmed) next to income and spending (chosen by default, not confirmed).
 - Bank accounts is the second page: all accounts in one chart, then the current balance of each, which can be changed (confirmed).
-- One period filter (Month, Year, All; Year by default) for Overview, Bank accounts, Portfolio and Tagesgeld together. It sits below the numbers that are always as of now, and above everything it changes (confirmed).
+- One period filter (Month, Year, All; Year by default) for Overview, Bank accounts, Portfolio and Tagesgeld together. Its arrows stay in place whatever the month is called, and “Today” jumps back to the current month or year (confirmed). It sits below the numbers that are always as of now, and above everything it changes (confirmed).
 - Grouping and search are small and sit beside what they change (confirmed).
-- Spending dashboard: Pace, tiles and calendar under each other on phones, tiled on desktop. "By category" turns the tiles into categories and folds the table (confirmed).
+- Overview has three rows of charts and no more: all money together, Pace next to a pie by category, then the tiles. No calendar, no income and spending chart, no line with the total (confirmed). On phones they are under each other. "By category" turns the tiles into categories and folds the table (confirmed).
 - Every number in Portfolio and Tagesgeld that is not calculated is changed by clicking it (confirmed).
 - Branches, places and spellings of a store are one store (confirmed).
 - Login by the Traefik single sign-on, no password in the app (confirmed).

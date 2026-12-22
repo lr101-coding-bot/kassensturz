@@ -1,4 +1,4 @@
-import { addDays } from '../shared/dates.ts'
+import { addDays, running } from '../shared/dates.ts'
 import type { Account, Phase, Place } from '../shared/types.ts'
 import { sameBank } from '../stores/fold.ts'
 import type { Db } from './db.ts'
@@ -27,14 +27,10 @@ export interface Held extends Account {
  * statement its closing balance.
  */
 function balanceOf(closings: { to: string; cents: number }[], days: { date: string; cents: number }[]) {
+  const until = running(days)
   return (date: string) => {
     const anchor = closings.find((c) => c.to >= date) ?? closings.at(-1)!
-    let cents = anchor.cents
-    for (const b of days) {
-      if (b.date > date && b.date <= anchor.to) cents -= b.cents
-      else if (b.date <= date && b.date > anchor.to) cents += b.cents
-    }
-    return cents
+    return anchor.cents + until(date) - until(anchor.to)
   }
 }
 
@@ -58,7 +54,7 @@ export function loadAccounts(db: Db, today: string, transfers: Linked[], phases:
     const changes = lines.flatMap((l, i) => (l.edited || l.skipped ? [{ date: mine[i].date, cents: -mine[i].cents }, ...(l.skipped ? [] : [l])] : []))
     const valueOn = printed && changes.length ? (d: string) => changes.reduce((s, c) => s + (c.date <= d ? c.cents : 0), printed(d)) : printed
       // Without a printed balance only the bookings are known; what the user entered says where they start from.
-      ?? (!savings.has(id) && entered.has(id) ? (d: string) => [...perDay].reduce((s, [date, cents]) => s + (date <= d ? cents : 0), 0) : null)
+      ?? (!savings.has(id) && entered.has(id) ? running([...perDay].map(([date, cents]) => ({ date, cents }))) : null)
     const bank = own.at(-1)!.bank as string, asOf = own.at(-1)!.to_date as string
     const kind = savings.has(id) ? 'savings' : uncounted.has(id) ? 'none' : 'bank'
     return {

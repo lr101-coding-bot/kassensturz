@@ -18,7 +18,12 @@ function decoded(path: string) {
 /** Path within the user's files, from the address a file is stored with */
 export const homePath = (pathname: string) => decoded(pathname).replace(/^.*?\/remote\.php\/dav\/files\/[^/]+\//, '')
 
+/** Requests at the same time. More would keep a small server busy without being quicker. */
+export const AT_ONCE = 6
+
 export class Nextcloud {
+  #free = AT_ONCE
+  readonly #waiting: (() => void)[] = []
   readonly #root: URL
   readonly #auth: string
   constructor(c: Connection) {
@@ -28,11 +33,24 @@ export class Nextcloud {
     this.#auth = 'Basic ' + Buffer.from(`${c.user}:${c.password}`).toString('base64')
   }
 
-  async #request(url: URL, init: RequestInit) {
+  /** Asks and reads the answer when it is this request's turn */
+  async #request<T>(url: URL, init: RequestInit, read: (res: Response) => Promise<T>): Promise<T> {
+    if (this.#free) this.#free--
+    else await new Promise<void>((go) => this.#waiting.push(go))
+    try { return await read(await this.#send(url, init)) } finally {
+      const next = this.#waiting.shift()
+      if (next) next()
+      else this.#free++
+    }
+  }
+
+  async #send(url: URL, init: RequestInit) {
+    // Following a redirect could hand the password to another server.
+    const ask = () => fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { ...init.headers, Authorization: this.#auth } })
     let res: Response
     try {
-      // Following a redirect could hand the password to another server.
-      res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { ...init.headers, Authorization: this.#auth } })
+      // The server may just have closed a connection that was kept open, so one more try. All requests only read.
+      res = await ask().catch((e) => { if (e?.name === 'TimeoutError') throw e; return ask() })
     } catch {
       throw new UserError(`Nextcloud at ${url.host} cannot be reached.`)
     }
@@ -44,35 +62,35 @@ export class Nextcloud {
 
   /** All statement files in the folder and up to four levels below it, except those to `skip` */
   async list(skip: (path: string) => boolean = () => false): Promise<RemoteFile[]> {
-    const files: RemoteFile[] = []
-    const walk = async (url: URL, depth: number) => {
-      const res = await this.#request(url, {
+    const walk = async (url: URL, depth: number): Promise<RemoteFile[]> => {
+      const found: (RemoteFile | Promise<RemoteFile[]>)[] = []
+      const xml = await this.#request(url, {
         method: 'PROPFIND', headers: { Depth: '1', 'Content-Type': 'application/xml' },
         body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>',
-      })
-      const xml = await res.text()
+      }, (res) => res.text())
       for (const [, item] of xml.matchAll(/<(?:[\w-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi)) {
         const child = new URL(unxml(tag(item, 'href') ?? ''), url)
         // Never leave the chosen folder, whatever the server lists.
         if (child.origin !== this.#root.origin || !decoded(child.pathname).startsWith(decoded(this.#root.pathname))) continue
         if (skip(homePath(child.pathname))) continue
         if (/<(?:[\w-]+:)?collection\b/i.test(item)) {
-          if (decoded(child.pathname) !== decoded(url.pathname) && depth < 4) await walk(child, depth + 1)
+          if (decoded(child.pathname) !== decoded(url.pathname) && depth < 4) found.push(walk(child, depth + 1))
         } else {
           const name = decoded(child.pathname.split('/').at(-1)!)
-          if (READABLE.test(name) && !name.startsWith('.')) files.push({ path: child.pathname, name, etag: unxml(tag(item, 'getetag') ?? '') })
+          if (READABLE.test(name) && !name.startsWith('.')) found.push({ path: child.pathname, name, etag: unxml(tag(item, 'getetag') ?? '') })
         }
       }
+      return (await Promise.all(found)).flat()
     }
-    await walk(this.#root, 0)
-    return files
+    return walk(this.#root, 0)
   }
 
   /** The file, or null when it is larger than a statement can be */
   async download(path: string): Promise<Uint8Array | null> {
-    const res = await this.#request(new URL(path, this.#root), { method: 'GET' })
-    if (Number(res.headers.get('content-length')) > MAX_BYTES) { await res.body?.cancel(); return null }
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    return bytes.length > MAX_BYTES ? null : bytes
+    return this.#request(new URL(path, this.#root), { method: 'GET' }, async (res) => {
+      if (Number(res.headers.get('content-length')) > MAX_BYTES) { await res.body?.cancel(); return null }
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      return bytes.length > MAX_BYTES ? null : bytes
+    })
   }
 }
