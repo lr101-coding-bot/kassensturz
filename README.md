@@ -31,6 +31,8 @@ If a file has balances, opening balance plus all bookings must give the closing 
 
 **Teach a PDF:** a PDF of unknown layout gets a “Teach this format” button under Statements. Mark date, name and amount of two bookings, confirm or mark both balances and the IBAN, check the result, save. Which way the money went follows from the balances. The app stores the rule (`src/parsers/taught.ts`) and reads all PDFs of that layout with it, including those that failed before. A PDF that cannot be read is kept in the database until it can, so that it can be taught; scans cannot.
 
+**Files that were not read** are listed by Nextcloud folder. Once a layout is taught, every file it fits moves to the statements that were read. “Exclude folder” leaves out a folder with all its subfolders, “Ignore” a single file; both can be taken back under “Excluded”. Statements already read stay. Removing a statement that came from Nextcloud also excludes it, or the next refresh would bring it back.
+
 **Add a bank in code:** write a `StatementParser` (`src/parsers/types.ts`), list it in `src/parsers/index.ts` before the general one, and add a test like those in `test/parsers.test.ts`. For CSV or Excel it is usually enough to add a column title in `src/parsers/table.ts`.
 
 ## All money together

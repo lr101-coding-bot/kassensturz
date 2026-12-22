@@ -152,6 +152,8 @@ export interface Wealth {
 
 export interface FileInfo {
   id: number
+  /** Where it is in the user's Nextcloud, for example "Banken/ING/2025.pdf" */
+  path: string | null
   name: string
   source: 'upload' | 'nextcloud' | 'demo'
   added: string
@@ -177,7 +179,10 @@ export interface State {
   portfolio: Portfolio
   savings: Savings
   wealth: Wealth
+  /** Without unread ones the user excluded */
   files: FileInfo[]
+  /** Nextcloud paths that are not read; a folder ends with a slash */
+  excluded: string[]
   formats: FormatInfo[]
   names: string[]
   nextcloud: { url: string; user: string; folder: string; fromEnv: boolean } | null

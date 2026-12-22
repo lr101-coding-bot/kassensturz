@@ -3,10 +3,9 @@ import { Confirm, Edit, Field, LineForm } from './controls.tsx'
 import { eur, nice, plural, signed } from './format.ts'
 import { useApp } from './hooks.ts'
 import type { AccountKind } from '../shared/types.ts'
-import { teachUrl } from './teach.tsx'
+import { Unread } from './unread.tsx'
 
 const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-const Bad = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17v.01" /><circle cx="12" cy="12" r="9.5" /></svg>
 const KINDS: [AccountKind, string][] = [['bank', 'Bank account'], ['savings', 'Tagesgeld'], ['none', 'Not in total']]
 const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
 
@@ -29,7 +28,8 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
     if (input.current) input.current.value = ''
   }
   const drag = { onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) }, onDragLeave: () => setOver(false), onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files) } }
-  const shown = all ? files : files.slice(0, 12)
+  const read = files.filter((f) => !f.error)
+  const shown = all ? read : read.slice(0, 12)
   return (
     <>
       <h1>Statements</h1>
@@ -54,22 +54,23 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
           </>
         )}
       </section>
-      {files.length > 0 && (
+      <Unread refresh={refresh} />
+      {read.length > 0 && (
         <section className="panel">
-          <header><h2>Files</h2><span className="small soft">{plural(files.length, 'file')}</span></header>
+          <header><h2>Statements read</h2><span className="small soft">{plural(read.length, 'file')}</span></header>
           <div className="scroll"><table className="list"><thead><tr><th>File</th><th className="hide-s">Account</th><th className="hide-s">Period</th><th className="num hide-s">Bookings</th><th>Check</th><th /></tr></thead><tbody>
             {shown.map((f) => (
               <tr key={f.id}>
-                <td className="wrap">{f.name}{f.error && <span className="fail block">{f.error}</span>}{f.teachable && <a className="btn alt teach-link" href={teachUrl(f.id)}>Teach this format</a>}</td>
+                <td className="wrap">{f.name}</td>
                 <td className="hide-s">{f.bank ?? '–'}{f.iban && f.iban !== 'DEMO' && <span className="small soft block">{iban(f.iban)}</span>}</td>
                 <td className="hide-s">{f.from && f.to ? <><Edit kind="date" value={f.from} label={`Start of ${f.name}`} save={(from) => send('PUT', `/statements/${f.id}`, { from })} /> – <Edit kind="date" value={f.to} label={`End of ${f.name}`} save={(to) => send('PUT', `/statements/${f.id}`, { to })} /></> : '–'}</td>
-                <td className="num hide-s">{f.error ? '–' : f.bookings}{f.elsewhere > 0 && <span className="small soft block">{f.elsewhere} also in another file</span>}</td>
-                <td>{f.error ? <span className="state bad"><Bad />Not read</span> : f.checked ? <span className="state"><Good />Adds up</span> : <span className="state soft" data-tip="This file has no balances to compare the bookings with.">No balances</span>}</td>
+                <td className="num hide-s">{f.bookings}{f.elsewhere > 0 && <span className="small soft block">{f.elsewhere} also in another file</span>}</td>
+                <td>{f.checked ? <span className="state"><Good />Adds up</span> : <span className="state soft" data-tip="This file has no balances to compare the bookings with.">No balances</span>}</td>
                 <td className="num"><Confirm sure="Remove" label={`Remove ${f.name}`} onConfirm={() => void send('DELETE', `/statements/${f.id}`)}>Remove</Confirm></td>
               </tr>
             ))}
           </tbody></table></div>
-          {files.length > 12 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${files.length}`}</button>}
+          {read.length > 12 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${read.length}`}</button>}
           <p className="small soft hint">Opening balance plus every booking must equal the closing balance. If not, nothing from that file is used. Where the periods of two files of one account overlap, each booking counts once.</p>
         </section>
       )}

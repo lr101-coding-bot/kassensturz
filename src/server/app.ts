@@ -14,8 +14,8 @@ import { clearDemo } from './demo.ts'
 import { addEtf, edits, type Body } from './edits.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
-import { addFile, formatList, loadFiles, readAgain, type Outcome } from './files.ts'
-import { MAX_BYTES, Nextcloud, type Connection } from './nextcloud.ts'
+import { addFile, excludedPaths, excluder, formatList, loadFiles, readAgain, type Outcome } from './files.ts'
+import { homePath, MAX_BYTES, Nextcloud, type Connection } from './nextcloud.ts'
 import { learnFrom, openTeach, tryTeach } from './teach.ts'
 import { loadPortfolio, runPlans } from './portfolio.ts'
 import { refreshPrices, savePrices, type PriceSource } from './prices.ts'
@@ -52,7 +52,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     const { valueAt, ...portfolio } = loadPortfolio(db, today())
     return {
       today: today(), demo: db.setting('demo') === '1', canUndo: db.canUndo, passwordLogin: !!auth,
-      spending, portfolio, savings, wealth: loadWealth(today(), held, portfolio, savings, valueAt, savedOn, spending.transfers), files: loadFiles(db), formats: formatList(db),
+      spending, portfolio, savings, wealth: loadWealth(today(), held, portfolio, savings, valueAt, savedOn, spending.transfers), files: loadFiles(db), excluded: excludedPaths(db), formats: formatList(db),
       names: holderNames(db), nextcloud: cloud && { url: cloud.url, user: cloud.user, folder: cloud.folder, fromEnv: !!fromEnv },
     }
   }
@@ -136,6 +136,9 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     return parts.join(' ')
   }
 
+  /** Failed files that need no other try until the file, the taught layouts or the app change */
+  const tried = new Set<string>()
+
   api.post('/refresh', (c) => alone(async () => {
     const cloud = connection()
     const outcomes: Outcome[] = [], before = bookings(db).length
@@ -143,11 +146,18 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     if (cloud) {
       try {
         const nc = new Nextcloud(cloud)
-        const files = await nc.list()
+        const files = await nc.list(excluder(db))
         found = files.length
+        // Unread files that were deleted, moved or excluded are of no use any more.
+        const there = new Set(files.map((f) => f.path))
+        for (const f of db.all(`SELECT id, path FROM files WHERE source = 'nextcloud' AND error IS NOT NULL`)) if (!there.has(f.path)) db.run('DELETE FROM files WHERE id = ?', f.id)
+        const layouts = db.all('SELECT id FROM formats ORDER BY id').map((r) => r.id).join()
         for (const f of files) {
-          if (f.etag && db.get('SELECT 1 FROM files WHERE path = ? AND etag = ? AND error IS NULL', f.path, f.etag)) continue
-          const bytes = await nc.download(f.path)
+          const old = f.etag ? db.get('SELECT error, content FROM files WHERE path = ? AND etag = ?', f.path, f.etag) : undefined
+          const attempt = `${f.path}|${f.etag}|${layouts}`
+          if (old && (!old.error || tried.has(attempt))) continue
+          const bytes = (old?.content as Uint8Array | null | undefined) ?? await nc.download(f.path)
+          tried.add(attempt)
           outcomes.push(bytes ? await addFile(db, { name: f.name, path: f.path, etag: f.etag, source: 'nextcloud', bytes }, today()) : { result: 'failed', error: `${f.name} is larger than 20 MB.` })
         }
       } catch (e) {
@@ -184,10 +194,15 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     return reply(c, `Period of ${file.name} saved.`)
   })
   api.delete('/statements/:id', (c) => {
-    const file = db.get('SELECT id, name FROM files WHERE id = ?', Number(c.req.param('id')))
+    const file = db.get('SELECT id, name, path FROM files WHERE id = ?', Number(c.req.param('id')))
     if (!file) throw new UserError('This file is no longer listed.')
-    db.run('DELETE FROM files WHERE id = ?', file.id)
-    return reply(c, `${file.name} and its bookings removed.`)
+    db.transaction(() => {
+      db.run('DELETE FROM files WHERE id = ?', file.id)
+      // Or the next refresh would bring it back.
+      if (file.path) db.run('INSERT OR IGNORE INTO excluded VALUES (?)', homePath(file.path))
+    })
+    db.forgetUndo()
+    return reply(c, `${file.name} and its bookings removed.${file.path ? ' It stays in Nextcloud, but is not read again.' : ''}`)
   })
 
   /* Teaching the app a PDF layout */

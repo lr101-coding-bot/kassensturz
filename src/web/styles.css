@@ -264,7 +264,17 @@ table.list { width: 100%; border-collapse: collapse }
 
 /* teaching a PDF layout */
 a.btn { text-decoration: none }
-.teach-link { min-height: 32px; padding: 4px 11px; margin-top: 8px }
+.teach-link { min-height: 32px; padding: 4px 11px }
+.tree + details { border-top: 1px solid var(--line); padding-top: 10px }
+.tree, .tree ul { list-style: none; margin: 0; padding: 0 }
+.tree ul { padding-left: 22px }
+.tree .row { display: flex; align-items: center; gap: 4px 14px; border-top: 1px solid var(--line); padding: 7px 0; min-height: 48px }
+.tree .row > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.tree .row > .link { flex: none; padding: 0 2px; font-weight: 400; color: var(--soft) }
+.tree .row > .link:hover { color: var(--ink) }
+.tree .folder { display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; padding: 6px 0; border-radius: 4px }
+.tree .folder b { overflow-wrap: anywhere }
+.tree .why { border-top: 1px solid var(--line); padding: 7px 0; font-size: 14px; color: var(--soft) }
 .teach { display: grid; gap: 18px; align-items: start; margin-top: 16px }
 .teach .guide { position: sticky; top: 0; z-index: 3; background: var(--tint); border-radius: 6px; padding: 10px 12px }
 .teach .guide b { font-weight: 700 }

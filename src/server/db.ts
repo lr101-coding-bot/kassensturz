@@ -39,10 +39,12 @@ const MIGRATIONS = [
   // joined: whether it is the money whose interest is calculated; NULL goes by the bank's name
   `CREATE TABLE savings_accounts (account TEXT PRIMARY KEY, joined INTEGER);
    CREATE TABLE depot (bank TEXT NOT NULL);`,
+  // Paths as in Nextcloud; a folder ends with a slash
+  `CREATE TABLE excluded (path TEXT PRIMARY KEY);`,
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
-const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'depot']
+const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'depot', 'excluded']
 
 type Row = Record<string, any>
 

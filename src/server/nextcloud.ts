@@ -15,6 +15,9 @@ function decoded(path: string) {
   try { return decodeURIComponent(path).normalize() } catch { return path }
 }
 
+/** Path within the user's files, from the address a file is stored with */
+export const homePath = (pathname: string) => decoded(pathname).replace(/^.*?\/remote\.php\/dav\/files\/[^/]+\//, '')
+
 export class Nextcloud {
   readonly #root: URL
   readonly #auth: string
@@ -39,8 +42,8 @@ export class Nextcloud {
     return res
   }
 
-  /** All statement files in the folder and up to four levels below it. */
-  async list(): Promise<RemoteFile[]> {
+  /** All statement files in the folder and up to four levels below it, except those to `skip` */
+  async list(skip: (path: string) => boolean = () => false): Promise<RemoteFile[]> {
     const files: RemoteFile[] = []
     const walk = async (url: URL, depth: number) => {
       const res = await this.#request(url, {
@@ -52,6 +55,7 @@ export class Nextcloud {
         const child = new URL(unxml(tag(item, 'href') ?? ''), url)
         // Never leave the chosen folder, whatever the server lists.
         if (child.origin !== this.#root.origin || !decoded(child.pathname).startsWith(decoded(this.#root.pathname))) continue
+        if (skip(homePath(child.pathname))) continue
         if (/<(?:[\w-]+:)?collection\b/i.test(item)) {
           if (decoded(child.pathname) !== decoded(url.pathname) && depth < 4) await walk(child, depth + 1)
         } else {

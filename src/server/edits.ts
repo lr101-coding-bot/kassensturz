@@ -122,6 +122,15 @@ export const edits: Record<string, (c: Context) => string> = {
     if (!db.run('UPDATE savings_accounts SET joined = ? WHERE account = ?', body.on === true ? 1 : 0, account).changes) throw new UserError('This account is not Tagesgeld.')
     return body.on === true ? 'Its statements now replace the calculated balance.' : 'It is now counted in addition to the calculated balance.'
   },
+  'path.exclude': ({ db, body }) => {
+    const path = text(body, 'path', 'The path', 2000), what = path.endsWith('/') ? 'Folder' : 'File', name = path.split('/').filter(Boolean).at(-1)
+    if (body.on !== true) {
+      db.run('DELETE FROM excluded WHERE path = ?', path)
+      return `${what} ${name} is read again.`
+    }
+    db.run('INSERT OR IGNORE INTO excluded VALUES (?)', path)
+    return `${what} ${name} excluded. Statements already read stay.`
+  },
   'category.rename': ({ db, body }) => {
     const from = text(body, 'name', 'The category', 30), to = text(body, 'to', 'The category', 30)
     if (from === to) return 'Nothing changed.'
