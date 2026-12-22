@@ -80,11 +80,12 @@ export function SavingsView() {
           </LineForm>
         )}
         <p className="plan"><b>Sparplan</b> <Edit kind="euro" value={s.plan.cents} label="Sparplan a month" save={(amount) => edit('savings.plan', { amount })} /> on day <Edit kind="day" value={s.plan.day} label="Sparplan day" save={(day) => edit('savings.plan', { day })} /> of each month{s.plan.cents > 0 && <span className="soft">, next on {nice(s.plan.next)}</span>}</p>
+        <p className="small soft tip-line">{s.linked ? `Deposits marked “from your statement” are real transfers. The Sparplan is only assumed for days your statements do not cover yet.${s.tooOld ? ` ${plural(s.tooOld, 'transfer')} from before the first entry here ${s.tooOld > 1 ? 'are' : 'is'} left out.` : ''}` : <>Your statements can fill this in: on the overview, open <a className="link" href="#overview">Between your accounts</a> and choose Tagesgeld.</>}</p>
         <div className="scroll"><table className="list stacked"><tbody>
           {(all ? s.log : s.log.slice(0, 10)).map((l, i) => (
             <tr key={l.id ?? `${l.date}${l.kind}${i}`}>
               <td>{l.kind === 'move' ? <Edit kind="date" value={l.date} label="Date" save={(value) => edit('move.set', { id: l.id, field: 'date', value })} /> : nice(l.date)}</td>
-              <td className="wrap">{l.note}{l.kind === 'interest' && <span className="est"> calculated</span>}</td>
+              <td className="wrap">{l.note}{l.kind === 'interest' && <span className="est"> calculated</span>}{l.kind === 'transfer' && <span className="soft small"> from your statement</span>}</td>
               <td className="num">{l.kind === 'move' ? <>{l.cents < 0 ? '−' : '+'}<Edit kind="euro" value={Math.abs(l.cents)} label={l.note} save={(value) => edit('move.set', { id: l.id, field: 'cents', value })} /></> : signed(l.cents)}</td>
               <td className="num">{l.id != null && <button type="button" className="link" aria-label={`Remove ${l.note} of ${nice(l.date)}`} onClick={() => void edit('move.remove', { id: l.id })}>Remove</button>}</td>
             </tr>

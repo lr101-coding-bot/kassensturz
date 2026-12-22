@@ -34,6 +34,7 @@ export interface StatementFile {
   name: string
   /** Text pieces per page with positions; empty for files that are not PDFs */
   pages: TextPiece[][]
+  sizes?: PageSize[]
   /** Cells per row; empty for files that are not CSV or Excel */
   rows: string[][]
 }
@@ -43,7 +44,13 @@ export interface TextPiece {
   y: number
   width: number
   text: string
+  /** Height of the letters */
+  size?: number
+  /** Written up or down the page's edge */
+  turned?: boolean
 }
+
+export interface PageSize { left: number; bottom: number; width: number; height: number }
 
 /** Add a bank or format by implementing this and listing it in parsers/index.ts. */
 export interface StatementParser {

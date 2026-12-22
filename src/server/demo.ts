@@ -71,6 +71,7 @@ export function seedDemo(db: Db, today: string) {
     db.run('INSERT INTO phases (bank, rate, from_date, until_date) VALUES (?, ?, ?, ?)', 'Bank Zwei', 2.75, iso(thisYear - 1, 9, 1), addDays(today, 40))
     db.run(`INSERT INTO moves (date, kind, cents, note) VALUES (?, 'in', 350000, 'First deposit')`, iso(thisYear - 2, 1, 1))
     db.run('INSERT INTO savings_plans VALUES (?, 20000, 3)', iso(thisYear - 2, 2, 1))
+    db.run(`INSERT INTO routes VALUES ('DEMO', 'tagesgeld', 'savings'), ('DEMO', 'aktien', 'portfolio')`)
     db.set('demo', '1')
   })
 }
@@ -78,7 +79,7 @@ export function seedDemo(db: Db, today: string) {
 export function clearDemo(db: Db) {
   db.transaction(() => {
     db.run(`DELETE FROM files WHERE source = 'demo'`)
-    for (const t of ['etfs', 'phases', 'moves', 'savings_plans', 'aliases', 'own_accounts', 'stores']) db.run(`DELETE FROM ${t}`)
+    for (const t of ['etfs', 'phases', 'moves', 'savings_plans', 'aliases', 'own_accounts', 'stores', 'routes']) db.run(`DELETE FROM ${t}`)
     const names: string[] = JSON.parse(db.setting('names') ?? '[]')
     db.set('names', JSON.stringify(names.filter((n) => n !== 'Erika Muster')))
     db.set('demo', '0')

@@ -31,10 +31,15 @@ const MIGRATIONS = [
    CREATE TABLE savings_plans (from_date TEXT PRIMARY KEY, cents INTEGER NOT NULL, day INTEGER NOT NULL);`,
   `ALTER TABLE files ADD COLUMN closing INTEGER;
    CREATE TABLE uncounted_accounts (account TEXT PRIMARY KEY);`,
+  // content: only of PDFs that could not be read, so that their layout can be taught
+  `CREATE TABLE formats (id INTEGER PRIMARY KEY, bank TEXT NOT NULL, added TEXT NOT NULL, rule TEXT NOT NULL);
+   ALTER TABLE files ADD COLUMN content BLOB;
+   ALTER TABLE files ADD COLUMN format INTEGER REFERENCES formats ON DELETE SET NULL;
+   CREATE TABLE routes (account TEXT NOT NULL, name TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (account, name));`,
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
-const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts']
+const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes']
 
 type Row = Record<string, any>
 

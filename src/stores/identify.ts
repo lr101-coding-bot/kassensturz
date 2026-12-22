@@ -35,7 +35,7 @@ const GENERIC = new Set(`stadt cafe kaffee baeckerei metzgerei hotel hostel rest
   theater praxis kiosk tankstelle parkhaus friseur salon doener kebap kebab grill kantine schwimmbad hallenbad stadtwerke buergeramt landratsamt pizza asia sushi eis eiscafe`.split(/\s+/))
 
 const SALARY = /\b(?:lohn|gehalt|bezuege|salary|payroll|rente|bafoeg|kindergeld)\b/
-const TRANSFER = /ueberweisung|dauerauftrag|zahlungseingang|gutschrift|lohn|gehalt|echtzeit|umbuchung/
+export const TRANSFER = /ueberweisung|dauerauftrag|zahlungseingang|gutschrift|lohn|gehalt|echtzeit|umbuchung/
 const CARD_TEXT = /\d{4}-\d{2}-\d{2}t\d{2}:\d{2}|kaufumsatz|debitk|girocard|kartenzahlung|sagt danke|\/\/[^/]+\/[a-z]{2}\b/
 
 /** Allows the stray space banks put inside a word where they cut the line. */
@@ -122,7 +122,7 @@ export function identify(entry: Entry, me: Me): Booking {
   const counterpart = entry.name || entry.text
   if ((entry.iban && me.ibans.has(entry.iban)) || me.names.some((n) => sameName(counterpart, n))) {
     const note = entry.name ? entry.text : tokensOf(entry.text).slice(plain(me.names.find((n) => sameName(counterpart, n)) ?? '').split(' ').length).join(' ')
-    return { type: 'own', name: note.replace(/ DATUM .*/, '').trim() || 'Transfer' }
+    return { type: 'own', name: tokensOf(note.replace(/ DATUM .*/, '')).filter((w) => !/\d{2}/.test(w)).join(' ').slice(0, 60) || 'Transfer' }
   }
   if (/geldautomat|bargeldauszahlung|barauszahlung/.test(kind) || /\b(?:bargeldauszahlung|geldautomat)\b/.test(fold(entry.text))) return { type: 'store', name: CASH }
 

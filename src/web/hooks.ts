@@ -5,7 +5,9 @@ export interface App {
   state: State
   /** Sends a change. Returns the reason when it was refused, otherwise null. */
   send: (method: string, path: string, body?: unknown) => Promise<string | null>
-  /** The same for one of the edits in src/server/edits.ts */
+  /** Asks something without changing anything */
+  ask: <T>(method: string, path: string, body?: unknown) => Promise<{ data: T; error?: undefined } | { data?: undefined; error: string }>
+  /** The same as `send` for one of the edits in src/server/edits.ts */
   edit: (name: string, body: Record<string, unknown>) => Promise<string | null>
 }
 export const AppContext = createContext<App>(null!)

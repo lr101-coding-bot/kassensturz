@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Flow } from '../../shared/types.ts'
+import type { Flow, Place, Transfer } from '../../shared/types.ts'
 import { eur, plural, sum } from '../format.ts'
 import { useApp, useNarrow } from '../hooks.ts'
 import { Wealth } from '../wealth.tsx'
 import { CalendarPanel, PacePanel, TilesPanel, Total } from './dashboard.tsx'
 import { storeUrl } from './page.tsx'
-import { combine, monthIndex, monthKey, periodOf, range, storeRows, type Mode, type When } from './period.ts'
+import { combine, monthIndex, monthKey, periodOf, storeRows, type Mode, type When } from './period.ts'
 import { BILLS, categoryColor, groupId, StoreTable } from './table.tsx'
 
 export const UNSORTED = 'Not sorted yet'
@@ -91,34 +91,64 @@ export function StoresView({ view, setView, dark, goToStatements }: { view: Stor
         )}
         <StoreTable period={period} rows={shown} bills={bills} grouped={grouped} open={open} toggle={toggle} />
       </section>
-      <NotSpent income={spending.income.filter((f) => period.has(f.date))} own={spending.own.filter((f) => period.has(f.date))} />
+      <NotSpent income={spending.income.filter((f) => period.has(f.date))} transfers={spending.transfers.filter((f) => period.has(f.date))} />
     </>
   )
 }
 
 /** Money that came in, and money that only moved between the user's accounts. */
-function NotSpent({ income, own }: { income: Flow[]; own: Flow[] }) {
-  const { state: { spending }, edit } = useApp()
-  const { first } = range(spending)
-  if (!income.length && !own.length) return null
-  const byName = (list: Flow[]) => {
-    const names = new Map<string, { cents: number; count: number }>()
-    for (const f of list) { const n = names.get(f.name) ?? names.set(f.name, { cents: 0, count: 0 }).get(f.name)!; n.cents += f.cents; n.count++ }
-    return [...names].sort((a, b) => Math.abs(b[1].cents) - Math.abs(a[1].cents))
-  }
-  const block = (title: string, hint: string, list: Flow[], action: (name: string) => [string, boolean] | null) => list.length > 0 && (
-    <details key={title + first}>
-      <summary><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg><b>{title}</b><span className="soft small">{hint}</span><b className="num">{eur(sum(list, (f) => f.cents))}</b></summary>
-      <table className="list"><tbody>{byName(list).map(([name, v]) => {
-        const a = action(name)
-        return <tr key={name}><td className="wrap">{name}{v.count > 1 && <span className="soft small"> {plural(v.count, 'time')}</span>}</td><td className="act">{a && <button type="button" className="link" onClick={() => void edit('store.own', { name, on: a[1] })}>{a[0]}</button>}</td><td className="num">{eur(v.cents)}</td></tr>
-      })}</tbody></table>
-    </details>
-  )
+function NotSpent({ income, transfers }: { income: Flow[]; transfers: Transfer[] }) {
+  const { edit } = useApp()
+  if (!income.length && !transfers.length) return null
+  const names = new Map<string, { cents: number; count: number }>()
+  for (const f of income) { const n = names.get(f.name) ?? names.set(f.name, { cents: 0, count: 0 }).get(f.name)!; n.cents += f.cents; n.count++ }
   return (
     <section className="panel folds">
-      {block('Income', 'from work and other people', income, () => ['This is my own account', true])}
-      {block('Between your accounts', 'not counted as spending', own, (n) => (spending.markedOwn.includes(n) ? ['Count it again', false] : null))}
+      {income.length > 0 && (
+        <details>
+          <summary>{Chevron}<b>Income</b><span className="soft small">from work and other people</span><b className="num">{eur(sum(income, (f) => f.cents))}</b></summary>
+          <table className="list"><tbody>{[...names].sort((a, b) => b[1].cents - a[1].cents).map(([name, v]) => (
+            <tr key={name}><td className="wrap">{name}{v.count > 1 && <span className="soft small"> {plural(v.count, 'time')}</span>}</td><td className="act"><button type="button" className="link" onClick={() => void edit('store.own', { name, on: true })}>This is my own account</button></td><td className="num">{eur(v.cents)}</td></tr>
+          ))}</tbody></table>
+        </details>
+      )}
+      {transfers.length > 0 && <Transfers list={transfers} />}
     </section>
   )
 }
+
+/** Which account sent how much to which. Where only one side is known, the user says once which the other one is. */
+function Transfers({ list }: { list: Transfer[] }) {
+  const { state: { spending, wealth }, edit } = useApp()
+  const rows = [...Map.groupBy(list, (t) => JSON.stringify([t.from, t.to, t.account, t.name, !!t.arrived])).entries()]
+    .map(([key, all]) => ({ key, ...all[0], cents: sum(all, (t) => t.cents), count: all.length }))
+    .sort((a, b) => +!!(a.from && a.to) - +!!(b.from && b.to) || b.cents - a.cents)
+  const open = rows.filter((r) => !r.from || !r.to).length
+  const [startOpen] = useState(open > 0)
+  const twice = new Set(wealth.accounts.map((a) => a.bank).filter((b, i, l) => l.indexOf(b) !== i))
+  const account = (id: string) => { const a = wealth.accounts.find((x) => x.id === id); return a ? `${a.bank ?? 'Bank account'}${twice.has(a.bank) && a.iban ? ` …${a.iban.slice(-4)}` : ''}` : 'Removed account' }
+  const place = (p: Place | null) => (p == null ? '?' : p === 'savings' ? 'Tagesgeld' : p === 'portfolio' ? 'Portfolio' : p === 'none' ? 'Account not tracked here' : account(p.slice(8)))
+  return (
+    <details open={startOpen}>
+      <summary>{Chevron}<b>Between your accounts</b><span className="soft small">{open ? <span className="est">{open} to assign</span> : 'neither spending nor income'}</span><b className="num">{plural(sum(rows, (r) => r.count), 'transfer')}</b></summary>
+      <table className="list transfers"><tbody>{rows.map((r) => {
+        const here: Place = `account:${r.account}`, other = r.from === here ? r.to : r.from
+        return (
+          <tr key={r.key}>
+            <td className="wrap">{place(r.from)} <span aria-label="to">→</span> {place(r.to)}<span className="small soft block">{r.name}{r.count > 1 && `, ${plural(r.count, 'time')}`}</span></td>
+            <td className="act">{r.arrived ? <span className="small soft">in both statements</span> : (
+              <select aria-label={`${r.from === here ? 'Where does' : 'Where did'} “${r.name}” ${r.from === here ? 'go' : 'come from'}?`} value={other ?? ''} onChange={(e) => void edit('transfer.route', { account: r.account, name: r.name, target: e.target.value })}>
+                <option value="">{other ? 'Not set' : r.from === here ? 'Where to?' : 'Where from?'}</option>
+                {wealth.accounts.filter((a) => a.id !== r.account).map((a) => <option key={a.id} value={`account:${a.id}`}>{account(a.id)}</option>)}
+                <option value="savings">Tagesgeld</option><option value="portfolio">Portfolio</option><option value="none">Not tracked here</option>
+              </select>
+            )}{spending.markedOwn.includes(r.name) && <button type="button" className="link" onClick={() => void edit('store.own', { name: r.name, on: false })}>Count it again</button>}</td>
+            <td className="num">{eur(r.cents)}</td>
+          </tr>
+        )
+      })}</tbody></table>
+      <p className="small soft hint">Your choice applies to all transfers of the same name, also in other months and future statements.</p>
+    </details>
+  )
+}
+const Chevron = <svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>

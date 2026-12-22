@@ -15,6 +15,25 @@ export interface Flow {
   cents: number
 }
 
+/** One of the user's own places for money: a bank account (`account:` and its id), Tagesgeld or the portfolio. */
+export type Place = `account:${string}` | 'savings' | 'portfolio' | 'none'
+
+/** Money moved between the user's own accounts */
+export interface Transfer {
+  /** Booking date where it left, or where it was seen */
+  date: string
+  /** Set when the statements of both accounts have it: the day it arrived */
+  arrived: string | null
+  name: string
+  /** Always positive */
+  cents: number
+  /** Null while the user has not said which account it is */
+  from: Place | null
+  to: Place | null
+  /** The account whose statement it was found in */
+  account: string
+}
+
 export interface StoreInfo {
   category: string | null
   regular: boolean
@@ -23,7 +42,7 @@ export interface StoreInfo {
 export interface Spending {
   payments: Payment[]
   income: Flow[]
-  own: Flow[]
+  transfers: Transfer[]
   /** Names the user marked as an own account */
   markedOwn: string[]
   stores: Record<string, StoreInfo>
@@ -78,7 +97,7 @@ export interface SavingsLine {
   date: string
   cents: number
   note: string
-  kind: 'move' | 'set' | 'plan' | 'interest'
+  kind: 'move' | 'set' | 'plan' | 'interest' | 'transfer'
 }
 
 export interface Savings {
@@ -91,6 +110,9 @@ export interface Savings {
   plan: { cents: number; day: number; next: string }
   log: SavingsLine[]
   history: { date: string; balance: number }[]
+  /** Whether deposits come from bank statements, and how many are too old for the first balance here */
+  linked: boolean
+  tooOld: number
 }
 
 export interface Account {
@@ -100,6 +122,8 @@ export interface Account {
   /** Null when no file of this account has a balance */
   balance: number | null
   asOf: string
+  /** Moved here (or away) after its last statement, as seen in another account's statement */
+  since: number
   counted: boolean
 }
 
@@ -125,6 +149,10 @@ export interface FileInfo {
   to: string | null
   checked: boolean
   bookings: number
+  /** Of these, how many are counted from another file, because the periods overlap */
+  elsewhere: number
+  /** A PDF of unknown layout that the user can show the app how to read */
+  teachable: boolean
 }
 
 export interface State {
@@ -137,6 +165,7 @@ export interface State {
   savings: Savings
   wealth: Wealth
   files: FileInfo[]
+  formats: FormatInfo[]
   names: string[]
   nextcloud: { url: string; user: string; folder: string; fromEnv: boolean } | null
 }
@@ -145,3 +174,55 @@ export interface Reply {
   message: string
   state: State
 }
+
+/* --- teaching a PDF layout --- */
+
+/** Position of a text in TeachPage order, counted over all pages */
+export type Mark = number
+
+export interface Teaching {
+  bank: string
+  /** Two examples; `out` = money out, null lets the app find out */
+  bookings: { date: Mark | null; name: Mark | null; amount: Mark | null; out: boolean | null }[]
+  opening: Mark | null
+  closing: Mark | null
+  account: Mark | null
+  /** The statement's own date or period */
+  day: Mark | null
+  /** This statement's period where the user picked it; null leaves it to what is printed */
+  from: string | null
+  to: string | null
+  /** A text that every statement of this bank has */
+  known: Mark | null
+  /** Amounts of lines that look like bookings but are none */
+  skip: Mark[]
+  /** Whether the name has a line of its own; null lets the app decide */
+  nameAlone: boolean | null
+}
+
+export interface TeachPage { width: number; height: number; texts: { id: Mark; x: number; y: number; width: number; size: number; text: string }[] }
+
+export interface TeachFile {
+  name: string
+  pages: TeachPage[]
+  suggested: Pick<Teaching, 'opening' | 'closing' | 'account' | 'day' | 'known'>
+}
+
+export interface TeachResult {
+  bookings: { date: string; name: string; kind: string; cents: number; at: { date: Mark; amount: Mark; text: Mark[] } }[]
+  /** Amounts in the same column that belong to no booking */
+  missed: Mark[]
+  spots: Mark[]
+  opening: number | null
+  closing: number | null
+  /** Difference between the closing balance and what the bookings give; null without both balances */
+  off: number | null
+  account: string
+  /** Whether the two marked bookings are money out */
+  out: boolean[]
+  from: string
+  to: string
+  nameAlone: boolean
+}
+
+export interface FormatInfo { id: number; bank: string; added: string; files: number }

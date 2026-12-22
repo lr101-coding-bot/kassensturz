@@ -5,7 +5,7 @@ import { UserError } from './errors.ts'
 import { loadPortfolio, runPlans } from './portfolio.ts'
 import type { Quote } from './prices.ts'
 import { loadSavings } from './savings.ts'
-import { loadSpending } from './spending.ts'
+import { ACCOUNT, loadSpending } from './spending.ts'
 
 export type Body = Record<string, unknown>
 interface Context { db: Db; body: Body; today: string }
@@ -89,6 +89,18 @@ export const edits: Record<string, (c: Context) => string> = {
     if (body.on === true) db.run('INSERT OR IGNORE INTO own_accounts VALUES (?)', name)
     else db.run('DELETE FROM own_accounts WHERE name = ?', name)
     return body.on === true ? `${name} is your own account and no longer counted.` : `${name} is counted again.`
+  },
+  'transfer.route': ({ db, body }) => {
+    const account = text(body, 'account', 'The account', 60), name = text(body, 'name', 'The transfer', 120), target = typeof body.target === 'string' ? body.target : ''
+    if (!target) {
+      db.run('DELETE FROM routes WHERE account = ? AND name = ?', account, keyOf(name))
+      return `“${name}” has no other account any more.`
+    }
+    const other = target.startsWith('account:') ? target.slice(8) : null
+    if (other != null ? other === account || !db.get(`SELECT 1 FROM files f WHERE ${ACCOUNT} = ?`, other) : !['savings', 'portfolio', 'none'].includes(target)) throw new UserError('This account cannot be chosen here.')
+    db.run('INSERT INTO routes VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET target = excluded.target', account, keyOf(name), target)
+    if (target === 'savings' && !db.get('SELECT 1 FROM phases') && !db.get('SELECT 1 FROM moves')) return 'Saved. Enter your bank and rate under Tagesgeld to see these transfers there.'
+    return `Saved for all transfers called “${name}”, also future ones.`
   },
   'account.count': ({ db, body }) => {
     const account = text(body, 'account', 'The account', 60)
@@ -234,9 +246,9 @@ export const edits: Record<string, (c: Context) => string> = {
   'move.add': ({ db, body, today }) => {
     const kind = body.kind === 'out' ? 'out' : 'in', amount = cents(body, 'amount', 'The amount', 0.01), day = date(body, 'date', 'The date', today)
     const note = typeof body.note === 'string' && body.note.trim() ? text(body, 'note', 'The note') : kind === 'in' ? 'Deposit' : 'Withdrawal'
+    const isBelow = () => loadSavings(db, today).history.some((h) => h.balance < 0), below = isBelow()
     db.run('INSERT INTO moves (date, kind, cents, note) VALUES (?, ?, ?, ?)', day, kind, amount, note)
-    const after = loadSavings(db, today).history.find((h) => h.balance < 0)
-    if (kind === 'out' && after) throw new UserError('That is more than the balance on that day.')
+    if (kind === 'out' && !below && isBelow()) throw new UserError('That is more than the balance on that day.')
     return `${note} of ${euro(amount)} added.`
   },
   'move.set': ({ db, body, today }) => {

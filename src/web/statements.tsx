@@ -1,14 +1,15 @@
 import { useRef, useState, type DragEvent } from 'react'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
-import { eur, nice, plural } from './format.ts'
+import { eur, nice, plural, signed } from './format.ts'
 import { useApp } from './hooks.ts'
+import { teachUrl } from './teach.tsx'
 
 const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 const Bad = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17v.01" /><circle cx="12" cy="12" r="9.5" /></svg>
 const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
 
 export function StatementsView({ signOut, refresh }: { signOut: () => void; refresh: () => Promise<void> }) {
-  const { state: { files, nextcloud, names, spending, passwordLogin, wealth }, send, edit } = useApp()
+  const { state: { files, formats, nextcloud, names, spending, passwordLogin, wealth }, send, edit } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -32,7 +33,7 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
       <h1>Statements</h1>
       <section className={over ? 'panel drop over' : 'panel drop'} {...drag}>
         <header><h2>Add statements</h2></header>
-        <p>Drop files here, or choose them. PDF works for DKB; CSV and Excel exports work for ING, Sparda, DKB and most other banks.</p>
+        <p>Drop files here, or choose them. DKB’s PDFs are read right away. For PDFs of another bank, you mark two bookings once. CSV and Excel exports work for most banks.</p>
         <input ref={input} type="file" multiple accept=".pdf,.csv,.xlsx,.txt" hidden onChange={(e) => void upload(e.target.files)} />
         <button type="button" className="btn" disabled={busy} onClick={() => input.current!.click()}>{busy ? 'Reading…' : 'Choose files'}</button>
         {error && <p className="err" role="alert">{error}</p>}
@@ -57,17 +58,28 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
           <div className="scroll"><table className="list"><thead><tr><th>File</th><th className="hide-s">Account</th><th className="hide-s">Period</th><th className="num hide-s">Bookings</th><th>Check</th><th /></tr></thead><tbody>
             {shown.map((f) => (
               <tr key={f.id}>
-                <td className="wrap">{f.name}{f.error && <span className="fail block">{f.error}</span>}</td>
+                <td className="wrap">{f.name}{f.error && <span className="fail block">{f.error}</span>}{f.teachable && <a className="btn alt teach-link" href={teachUrl(f.id)}>Teach this format</a>}</td>
                 <td className="hide-s">{f.bank ?? '–'}{f.iban && f.iban !== 'DEMO' && <span className="small soft block">{iban(f.iban)}</span>}</td>
-                <td className="hide-s">{f.from && f.to ? `${nice(f.from)} – ${nice(f.to)}` : '–'}</td>
-                <td className="num hide-s">{f.error ? '–' : f.bookings}</td>
+                <td className="hide-s">{f.from && f.to ? <><Edit kind="date" value={f.from} label={`Start of ${f.name}`} save={(from) => send('PUT', `/statements/${f.id}`, { from })} /> – <Edit kind="date" value={f.to} label={`End of ${f.name}`} save={(to) => send('PUT', `/statements/${f.id}`, { to })} /></> : '–'}</td>
+                <td className="num hide-s">{f.error ? '–' : f.bookings}{f.elsewhere > 0 && <span className="small soft block">{f.elsewhere} also in another file</span>}</td>
                 <td>{f.error ? <span className="state bad"><Bad />Not read</span> : f.checked ? <span className="state"><Good />Adds up</span> : <span className="state soft" data-tip="This file has no balances to compare the bookings with.">No balances</span>}</td>
                 <td className="num"><Confirm sure="Remove" label={`Remove ${f.name}`} onConfirm={() => void send('DELETE', `/statements/${f.id}`)}>Remove</Confirm></td>
               </tr>
             ))}
           </tbody></table></div>
           {files.length > 12 && <button type="button" className="link more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${files.length}`}</button>}
-          <p className="small soft hint">Opening balance plus every booking must equal the closing balance. If not, nothing from that file is used. Bookings that are in two files count once.</p>
+          <p className="small soft hint">Opening balance plus every booking must equal the closing balance. If not, nothing from that file is used. Where the periods of two files of one account overlap, each booking counts once.</p>
+        </section>
+      )}
+      {formats.length > 0 && (
+        <section className="panel">
+          <header><h2>Formats you taught</h2></header>
+          <table className="list"><tbody>{formats.map((f) => (
+            <tr key={f.id}><td className="wrap">{f.bank}<span className="small soft block">since {nice(f.added)}</span></td>
+              <td className="num soft">{plural(f.files, 'statement')}</td>
+              <td className="num"><Confirm sure="Remove" label={`Remove the format of ${f.bank}`} onConfirm={() => void send('DELETE', `/formats/${f.id}`)}>Remove</Confirm></td></tr>
+          ))}</tbody></table>
+          <p className="small soft hint">If a bank changes its layout, teach the new one as well. The old one stays for older statements.</p>
         </section>
       )}
       {wealth.accounts.length > 0 && (
@@ -75,7 +87,7 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
           <header><h2>Accounts</h2></header>
           <table className="list"><tbody>{wealth.accounts.map((a) => (
             <tr key={a.id}>
-              <td className="wrap">{a.bank}<span className="small soft block">{a.iban && a.iban !== 'DEMO' ? `${iban(a.iban)}, ` : ''}as of {nice(a.asOf)}</span></td>
+              <td className="wrap">{a.bank}<span className="small soft block">{a.iban && a.iban !== 'DEMO' ? `${iban(a.iban)}, ` : ''}as of {nice(a.asOf)}{a.since !== 0 && `, and ${signed(a.since)} moved ${a.since > 0 ? 'here' : 'away'} after it`}</span></td>
               <td><label className="check"><input type="checkbox" checked={a.counted} onChange={(e) => void edit('account.count', { account: a.id, on: e.target.checked })} />In total</label></td>
               <td className="num">{a.balance == null ? <span className="soft">No balance in its files</span> : eur(a.balance)}</td>
             </tr>

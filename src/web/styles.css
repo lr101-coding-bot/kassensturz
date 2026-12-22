@@ -67,7 +67,7 @@ svg.chev { width: 14px; height: 14px; flex: none; fill: none; stroke: currentCol
 .btn.alt:hover, .btn.alt[aria-expanded=true] { background: var(--tint); border-color: var(--ink) }
 .busy svg { animation: turn .8s linear infinite }
 @keyframes turn { to { transform: rotate(1turn) } }
-.link { border: 0; background: none; padding: 2px 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; border-radius: 3px }
+.link { color: inherit; border: 0; background: none; padding: 2px 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; border-radius: 3px }
 .link:hover { text-decoration-thickness: 2px }
 .link.more { margin-top: 10px }
 .danger { color: var(--bad) }
@@ -126,7 +126,7 @@ h1 + .panel { margin-top: 18px }
 /* all money together, and how it is going */
 .wealth h1.big { font-size: 40px; font-variant-numeric: tabular-nums }
 .wealth > p b { color: var(--ink); font-variant-numeric: tabular-nums }
-.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 24px; margin: 20px 0 22px }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px 24px; margin: 20px 0 22px }
 .figures dt { font-size: 13px; color: var(--soft) }
 .figures dd { font-size: 24px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.3 }
 .figures .note { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--soft) }
@@ -224,6 +224,9 @@ a.name { color: inherit; text-decoration: none }
 .folds summary .num { margin-left: auto }
 .folds table { margin-top: 10px }
 
+.transfers select { width: 170px; height: 34px; font-size: 14px; padding: 3px 8px }
+.transfers td { vertical-align: middle }
+
 /* lists */
 table.list { width: 100%; border-collapse: collapse }
 .list th { text-align: left; font-size: 13px; font-weight: 600; color: var(--soft); padding: 0 14px 6px 0; white-space: nowrap }
@@ -258,6 +261,56 @@ table.list { width: 100%; border-collapse: collapse }
 .drop > p { margin-bottom: 14px }
 .drop > .err { margin: 12px 0 0 }
 
+/* teaching a PDF layout */
+a.btn { text-decoration: none }
+.teach-link { min-height: 32px; padding: 4px 11px; margin-top: 8px }
+.teach { display: grid; gap: 18px; align-items: start; margin-top: 16px }
+.teach .guide { position: sticky; top: 0; z-index: 3; background: var(--tint); border-radius: 6px; padding: 10px 12px }
+.teach .guide b { font-weight: 700 }
+.sheets { overflow: auto; border-radius: 8px; background: var(--seg); padding: 12px }
+.sheets svg { display: block; width: 100%; min-width: 640px; height: auto; background: var(--panel); border-radius: 3px }
+.sheets svg + svg { margin-top: 12px }
+.sheets text { fill: var(--ink); font-family: "Hanken Grotesk", sans-serif; pointer-events: none }
+.sheets g { cursor: pointer; outline: none }
+.sheets rect { fill: transparent; rx: 2px }
+.sheets g:hover rect, .sheets g:focus-visible rect { stroke: var(--ink); stroke-width: 1 }
+.sheets .read rect { fill: var(--tint) }
+.sheets .missed rect { fill: var(--bad-bg); stroke: var(--bad); stroke-width: .8 }
+.sheets .mark rect { fill: var(--brand) }
+.sheets .mark text { fill: var(--on-brand) }
+.sheets .now rect { stroke: var(--ink); stroke-width: 1.6 }
+.teach .guide p + p { margin-top: 8px }
+.marks { display: grid; gap: 16px }
+.marks fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+.marks .top { display: flex; align-items: center; margin-bottom: 4px }
+.marks h3 { flex: 1 }
+.spot { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--line) }
+.spot > button:first-child { border: 0; background: none; text-align: left; display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 10px; padding: 8px 6px; border-radius: 4px; min-height: 38px }
+.spot > button:first-child:hover { background: var(--shade) }
+.spot[data-on=true] > button:first-child { background: var(--tint) }
+.spot span:first-child { color: var(--soft) }
+.spot[data-on=true] span:first-child { color: var(--ink) }
+.spot span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+.spot span.none { font-weight: 400; color: var(--soft) }
+.spot > .link { font-weight: 400; font-size: 13px; color: var(--soft) }
+.period { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 6px 12px }
+.period .link { justify-self: start; font-size: 13px }
+.verdict { font-size: 17px; font-weight: 700 }
+.verdict.bad { color: var(--bad) }
+.found-list { max-height: 340px; overflow: auto; margin: 10px 0 }
+.found-list .go { border: 0; background: none; padding: 0; text-align: left; font-weight: 600; overflow-wrap: anywhere }
+.found-list .go:hover { text-decoration: underline; text-underline-offset: 3px }
+@media (min-width: 1040px) {
+  .teach { grid-template-columns: minmax(0, 1fr) 400px }
+  .teach .side { position: sticky; top: 18px; max-height: calc(100vh - 36px); overflow: auto; margin: 0; border-radius: 8px }
+  .teach .side .panel { margin: 12px 0 0 }
+  .sheets { max-height: calc(100vh - 36px); position: sticky; top: 18px }
+}
+@media (max-width: 1039px) {
+  .teach .side { display: contents }
+  .teach .guide { order: 0 } .sheets { order: 1; max-height: 56vh } .teach .panel { order: 2; margin: 0 }
+}
+
 #tip { position: fixed; z-index: 9; pointer-events: none; background: var(--ink); color: var(--panel); border-radius: 5px; padding: 7px 10px; font-size: 13px; line-height: 1.4; max-width: 260px; white-space: pre-line; visibility: hidden; left: 0; top: 0 }
 .toasts { position: fixed; z-index: 8; left: 16px; right: 16px; bottom: 16px; display: grid; justify-items: center; pointer-events: none }
 .toast { pointer-events: auto; background: var(--ink); color: var(--panel); border-radius: 6px; padding: 11px 14px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; max-width: 640px; animation: rise .2s ease-out }
@@ -283,7 +336,8 @@ table.list { width: 100%; border-collapse: collapse }
   .life .day { height: 34px }
   .life .day b { font-size: 10px }
   .cal.life { gap: 2px }
-    .folds summary .small { display: none }
+  .folds summary .small:not(:has(.est)) { display: none }
+  .transfers select { width: 128px }
   /* What and amount on the first line, date and shares below */
   .stacked thead { display: none }
   .stacked tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 10px 0; border-top: 1px solid var(--line) }

@@ -4,7 +4,9 @@ import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { secureHeaders } from 'hono/secure-headers'
-import { today as now } from '../shared/dates.ts'
+import { periodOf } from '../parsers/taught.ts'
+import { StatementError, type Entry } from '../parsers/types.ts'
+import { isDate, today as now } from '../shared/dates.ts'
 import type { State } from '../shared/types.ts'
 import { plain } from '../stores/fold.ts'
 import { Auth, SESSION_SECONDS } from './auth.ts'
@@ -12,13 +14,14 @@ import { clearDemo } from './demo.ts'
 import { addEtf, edits, type Body } from './edits.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
-import { addFile, loadFiles, type Outcome } from './files.ts'
+import { addFile, formatList, loadFiles, readAgain, type Outcome } from './files.ts'
 import { MAX_BYTES, Nextcloud, type Connection } from './nextcloud.ts'
+import { learnFrom, openTeach, tryTeach } from './teach.ts'
 import { loadPortfolio, runPlans } from './portfolio.ts'
 import { refreshPrices, savePrices, type PriceSource } from './prices.ts'
 import { loadSavings } from './savings.ts'
 import { loadWealth } from './wealth.ts'
-import { holderNames, loadSpending } from './spending.ts'
+import { bookings, holderNames, loadSpending } from './spending.ts'
 
 export interface Options {
   db: Db
@@ -45,11 +48,12 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     runPlans(db, today())
     const cloud = connection()
     const byDay = new Map<string, number>()
-    const savings = loadSavings(db, today(), (date, balance) => byDay.set(date, balance))
+    const spending = loadSpending(db)
+    const savings = loadSavings(db, today(), (date, balance) => byDay.set(date, balance), spending)
     const { valueAt, ...portfolio } = loadPortfolio(db, today())
     return {
       today: today(), demo: db.setting('demo') === '1', canUndo: db.canUndo, passwordLogin: !!auth,
-      spending: loadSpending(db), portfolio, savings, wealth: loadWealth(db, today(), portfolio, savings, valueAt, byDay), files: loadFiles(db),
+      spending, portfolio, savings, wealth: loadWealth(db, today(), portfolio, savings, valueAt, byDay, spending.transfers), files: loadFiles(db), formats: formatList(db),
       names: holderNames(db), nextcloud: cloud && { url: cloud.url, user: cloud.user, folder: cloud.folder, fromEnv: !!fromEnv },
     }
   }
@@ -121,10 +125,13 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     queue = run.catch(() => {})
     return run
   }
-  const summary = (outcomes: Outcome[]) => {
+  /** `before` = how many bookings counted before the import */
+  const summary = (outcomes: Outcome[], before: number) => {
     const added = outcomes.filter((o) => o.result === 'added'), failed = outcomes.filter((o) => o.result === 'failed')
+    const read = added.reduce((s, o) => s + o.bookings, 0), fresh = Math.max(0, bookings(db).length - before)
     const parts: string[] = []
-    if (added.length) parts.push(`${many(added.length, 'new statement')} read, ${many(added.reduce((s, o) => s + o.bookings, 0), 'booking')} added.`)
+    if (added.length) parts.push(`${many(added.length, 'new statement')} read, ${many(fresh, 'booking')} added.`)
+    if (added.length && read > fresh) parts.push(`${many(read - fresh, 'booking was', 'bookings were')} already there from another file.`)
     if (failed.length === 1) parts.push(`1 file could not be read: ${failed[0].error}`)
     else if (failed.length) parts.push(`${failed.length} files could not be read. See Statements.`)
     return parts.join(' ')
@@ -132,7 +139,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
 
   api.post('/refresh', (c) => alone(async () => {
     const cloud = connection()
-    const outcomes: Outcome[] = []
+    const outcomes: Outcome[] = [], before = bookings(db).length
     let problem = '', found = 0
     if (cloud) {
       try {
@@ -151,25 +158,71 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     }
     const failed = await refreshPrices(db, prices)
     if (outcomes.length) db.forgetUndo()
-    const read = summary(outcomes) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up under Statements.')
+    const read = summary(outcomes, before) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up under Statements.')
     const priced = failed.length ? `No new price for ${failed.join(', ')}.` : db.get('SELECT 1 FROM etfs') ? 'Prices are up to date.' : ''
     return reply(c, [read, problem, priced].filter(Boolean).join(' '))
   }))
   api.post('/statements', bodyLimit({ maxSize: 5 * MAX_BYTES }), (c) => alone(async () => {
     const files = [(await c.req.parseBody({ all: true })).file].flat().filter((f) => f instanceof File)
     if (!files.length) throw new UserError('No file was sent.')
-    const outcomes: Outcome[] = []
+    const outcomes: Outcome[] = [], before = bookings(db).length
     for (const f of files) {
       if (f.size > MAX_BYTES) outcomes.push({ result: 'failed', error: 'The file is larger than 20 MB.' })
       else outcomes.push(await addFile(db, { name: f.name.slice(0, 200), source: 'upload', bytes: new Uint8Array(await f.arrayBuffer()) }, today()))
     }
-    return reply(c, summary(outcomes) || 'These statements were already read.')
+    return reply(c, summary(outcomes, before) || 'These statements were already read.')
   }))
+  api.put('/statements/:id', bodyLimit({ maxSize: 4096 }), async (c) => {
+    const id = Number(c.req.param('id')), body = await json(c)
+    const file = db.get('SELECT name, from_date, to_date FROM files WHERE id = ? AND error IS NULL', id)
+    if (!file) throw new UserError('This file is no longer listed.')
+    if (![body.from, body.to].every((d) => d === undefined || isDate(d))) throw new UserError('Pick a valid date.')
+    const entries = db.all<{ date: string }>('SELECT date FROM bookings WHERE file = ?', id) as Entry[]
+    let period
+    try { period = periodOf({ from: file.from_date, to: file.to_date, entries }, { from: (body.from as string) ?? null, to: (body.to as string) ?? null }, today()) }
+    catch (e) { throw e instanceof StatementError ? new UserError(e.message) : e }
+    db.run('UPDATE files SET from_date = ?, to_date = ? WHERE id = ?', period.from, period.to, id)
+    return reply(c, `Period of ${file.name} saved.`)
+  })
   api.delete('/statements/:id', (c) => {
     const file = db.get('SELECT id, name FROM files WHERE id = ?', Number(c.req.param('id')))
     if (!file) throw new UserError('This file is no longer listed.')
     db.run('DELETE FROM files WHERE id = ?', file.id)
     return reply(c, `${file.name} and its bookings removed.`)
+  })
+
+  /* Teaching the app a PDF layout */
+  const pdf = async (c: Context) => {
+    const f = db.get('SELECT id, name, path, content FROM files WHERE id = ? AND error IS NOT NULL', Number(c.req.param('id')))
+    if (!f) throw new UserError('This file is no longer listed, or was read by now.')
+    if (!f.content) {
+      const cloud = connection()
+      const bytes = f.path && cloud ? await new Nextcloud(cloud).download(f.path) : null
+      if (!bytes) throw new UserError('Add this file once more, then the app can show it.')
+      db.run('UPDATE files SET content = ? WHERE id = ?', bytes, f.id)
+      f.content = bytes
+    }
+    return f as { id: number; name: string; content: Uint8Array }
+  }
+  api.get('/teach/:id', async (c) => c.json(await openTeach(await pdf(c))))
+  api.post('/teach/:id/try', bodyLimit({ maxSize: 16_384 }), async (c) => c.json(await tryTeach(await pdf(c), await json(c), today())))
+  api.post('/teach/:id', bodyLimit({ maxSize: 16_384 }), async (c) => {
+    const file = await pdf(c), hash = db.get('SELECT hash FROM files WHERE id = ?', file.id)?.hash
+    const { format, from, to } = await learnFrom(file, await json(c), today())
+    return alone(async () => {
+      db.run('INSERT INTO formats (bank, added, rule) VALUES (?, ?, ?)', format.bank, today(), JSON.stringify(format))
+      const before = bookings(db).length
+      const read = (await readAgain(db, today())).filter((o) => o.result === 'added')
+      db.run('UPDATE files SET from_date = ?, to_date = ? WHERE hash = ? AND error IS NULL', from, to, hash)
+      db.forgetUndo()
+      return reply(c, `${format.bank} learned. ${summary(read, before)}`)
+    })
+  })
+  api.delete('/formats/:id', (c) => {
+    const format = db.get('SELECT id, bank FROM formats WHERE id = ?', Number(c.req.param('id')))
+    if (!format) throw new UserError('This layout is no longer listed.')
+    db.run('DELETE FROM formats WHERE id = ?', format.id)
+    return reply(c, `Layout of ${format.bank} removed. Statements already read stay.`)
   })
 
   api.put('/nextcloud', bodyLimit({ maxSize: 4096 }), async (c) => {

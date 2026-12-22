@@ -1,13 +1,22 @@
 import { createHash } from 'node:crypto'
-import { readStatement } from '../parsers/index.ts'
+import { isPdf, readStatement } from '../parsers/index.ts'
+import type { Format } from '../parsers/taught.ts'
 import { StatementError, type Statement } from '../parsers/types.ts'
 import { plain } from '../stores/fold.ts'
-import type { FileInfo } from '../shared/types.ts'
+import type { FileInfo, FormatInfo } from '../shared/types.ts'
 import type { Db } from './db.ts'
-import { holderNames } from './spending.ts'
+import { bookings, holderNames } from './spending.ts'
 
 export interface NewFile { name: string; bytes: Uint8Array; source: FileInfo['source']; path?: string; etag?: string }
 export type Outcome = { result: 'added'; bookings: number } | { result: 'known' } | { result: 'failed'; error: string }
+
+/** Kept only while a PDF cannot be read, so that its layout can be taught */
+const KEEP_BYTES = 5 * 1024 * 1024
+/** Marking places does not help with these. */
+const HOPELESS = /\(a scan\)|password|damaged/
+
+interface SavedFormat extends Format { id: number }
+const loadFormats = (db: Db): SavedFormat[] => db.all('SELECT id, rule FROM formats ORDER BY id DESC').map((r) => ({ ...JSON.parse(r.rule), id: r.id }))
 
 export async function addFile(db: Db, file: NewFile, now: string): Promise<Outcome> {
   const hash = createHash('sha256').update(file.bytes).digest('hex')
@@ -21,9 +30,9 @@ export async function addFile(db: Db, file: NewFile, now: string): Promise<Outco
     }
     return { result: 'known' }
   }
-  let statement: Statement | null = null, error: string | null = null
+  let statement: (Statement & { format?: Format }) | null = null, error: string | null = null
   try {
-    statement = await readStatement(file.name, file.bytes)
+    statement = await readStatement(file.name, file.bytes, loadFormats(db), now)
   } catch (e) {
     if (!(e instanceof StatementError)) console.error(`Could not read a ${file.name.split('.').at(-1)} file:`, e)
     error = e instanceof StatementError ? e.message : 'The file could not be read.'
@@ -31,7 +40,10 @@ export async function addFile(db: Db, file: NewFile, now: string): Promise<Outco
   db.transaction(() => {
     // A failed file is tried again after an update may have brought its parser. A changed file replaces its old version.
     db.run('DELETE FROM files WHERE hash = ? OR (path IS NOT NULL AND path = ? AND (error IS NOT NULL OR ? IS NOT NULL))', hash, file.path ?? null, statement && 'ok')
-    store(db, file, hash, now, statement, error)
+    const id = store(db, file, hash, now, statement, error)
+    if (error && isPdf(file.bytes) && file.bytes.length <= KEEP_BYTES && !HOPELESS.test(error)) db.run('UPDATE files SET content = ? WHERE id = ?', file.bytes, id)
+    const format = (statement?.format as SavedFormat | undefined)?.id
+    if (format) db.run('UPDATE files SET format = ? WHERE id = ?', format, id)
   })
   return statement ? { result: 'added', bookings: statement.entries.length } : { result: 'failed', error: error! }
 }
@@ -40,15 +52,35 @@ export function store(db: Db, file: Omit<NewFile, 'bytes'>, hash: string, now: s
   const { lastInsertRowid: id } = db.run(
     'INSERT INTO files (name, source, path, etag, hash, added, error, bank, iban, from_date, to_date, checked, closing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     file.name, file.source, file.path ?? null, file.etag ?? null, hash, now, error, s?.bank ?? null, s?.iban ?? null, s?.from ?? null, s?.to ?? null, s?.checked ? 1 : 0, s?.closingCents ?? null)
-  if (!s) return
+  if (!s) return id
   for (const e of s.entries) {
     db.run('INSERT INTO bookings (file, date, purchased, cents, fee, kind, name, text, iban) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id, e.date, e.purchasedOn, e.cents, e.feeCents, e.kind, e.name, e.text, e.iban)
   }
   const names = holderNames(db)
   if (s.holder && !names.some((n) => plain(n) === plain(s.holder))) db.set('names', JSON.stringify([...names, s.holder]))
+  return id
 }
 
-export const loadFiles = (db: Db): FileInfo[] =>
-  db.all(`SELECT f.*, (SELECT COUNT(*) FROM bookings b WHERE b.file = f.id) AS bookings FROM files f ORDER BY f.error IS NULL, COALESCE(f.to_date, f.added) DESC, f.id DESC`)
-    .map((f) => ({ id: f.id, name: f.name, source: f.source, added: f.added, error: f.error, bank: f.bank, iban: f.iban, from: f.from_date, to: f.to_date, checked: !!f.checked, bookings: f.bookings }))
+/** Tries the PDFs again that could not be read before, for example with a layout that was just taught. */
+export async function readAgain(db: Db, now: string): Promise<Outcome[]> {
+  const outcomes: Outcome[] = []
+  for (const f of db.all('SELECT name, source, path, etag, content FROM files WHERE error IS NOT NULL AND content IS NOT NULL')) {
+    outcomes.push(await addFile(db, { name: f.name, source: f.source, path: f.path ?? undefined, etag: f.etag ?? undefined, bytes: f.content }, now))
+  }
+  return outcomes
+}
+
+export function loadFiles(db: Db): FileInfo[] {
+  const counted = new Map<number, number>()
+  for (const b of bookings(db)) counted.set(b.file, (counted.get(b.file) ?? 0) + 1)
+  return db.all(`SELECT f.id, f.name, f.source, f.added, f.error, f.bank, f.iban, f.from_date, f.to_date, f.checked, f.content IS NOT NULL OR f.path IS NOT NULL AS available,
+      (SELECT COUNT(*) FROM bookings b WHERE b.file = f.id) AS bookings FROM files f ORDER BY f.error IS NULL, COALESCE(f.to_date, f.added) DESC, f.id DESC`)
+    .map((f) => ({
+      id: f.id, name: f.name, source: f.source, added: f.added, error: f.error, bank: f.bank, iban: f.iban, from: f.from_date, to: f.to_date, checked: !!f.checked, bookings: f.bookings, elsewhere: f.bookings - (counted.get(f.id) ?? 0),
+      teachable: !!f.error && !!f.available && /\.pdf$/i.test(f.name) && !HOPELESS.test(f.error),
+    }))
+}
+
+export const formatList = (db: Db): FormatInfo[] =>
+  db.all('SELECT id, bank, added, (SELECT COUNT(*) FROM files WHERE format = formats.id) AS files FROM formats ORDER BY bank, id') as unknown as FormatInfo[]

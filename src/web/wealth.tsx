@@ -39,6 +39,8 @@ export function Wealth() {
   if (n && earned > 0) figures.push(['Income you keep', `${dec(((earned - spent) / earned) * 100, 0)}\u00a0%`, `${eur((earned - spent) / n, 0)} a month, ${period}`])
   if (n && spent > 0 && cash > 0) figures.push(['Your cash would last', `${dec(cash / (spent / n), 1)} months`, `at ${eur(spent / n, 0)} spent a month`])
   if (n && bills > 0) figures.push(['Regular bills', `${eur(bills / n, 0)}`, earned > 0 ? `a month, ${dec((bills / earned) * 100, 0)}\u00a0% of income` : 'a month'])
+  const put = spending.transfers.filter((t) => full(t.date)).reduce((s, t) => s + (t.to === 'savings' || t.to === 'portfolio' ? t.cents : 0) - (t.from === 'savings' || t.from === 'portfolio' ? t.cents : 0), 0)
+  if (n && put) figures.push(['Moved to savings', eur(put / n, 0), 'a month, to Tagesgeld and Portfolio'])
   if (!now && !figures.length) return null
 
   const long = wealth.history.length > 1 && +new Date(now!.date) - +new Date(wealth.history[0].date) > 400 * 864e5

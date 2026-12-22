@@ -11,6 +11,7 @@ import { StatementsView } from './statements.tsx'
 import { placeStore, StorePage } from './stores/page.tsx'
 import { StoresView, type StoresState } from './stores/view.tsx'
 import './styles.css'
+import { placeTeach, TeachPage } from './teach.tsx'
 import { Tooltip } from './tooltip.tsx'
 
 const EXPIRED = 'Your sign-in has expired. Reload the page to sign in again. Nothing was changed.'
@@ -36,9 +37,10 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
 
 const TABS = ['Overview', 'Portfolio', 'Tagesgeld', 'Statements'] as const
 type Tab = (typeof TABS)[number]
-interface Place { tab: Tab; store: string | null }
+interface Place { tab: Tab; store: string | null; teach: number | null }
 function placeFromUrl(): Place {
-  return { tab: TABS.find((t) => t.toLowerCase() === location.hash.slice(1)) ?? 'Overview', store: placeStore() }
+  const teach = placeTeach()
+  return { tab: teach != null ? 'Statements' : TABS.find((t) => t.toLowerCase() === location.hash.slice(1)) ?? 'Overview', store: placeStore(), teach }
 }
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
@@ -85,11 +87,11 @@ function App() {
   const [failure, setFailure] = useState('')
   const [toast, setToast] = useState<{ text: string; undo: boolean } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [{ tab, store }, setPlace] = useState(placeFromUrl)
+  const [{ tab, store, teach }, setPlace] = useState(placeFromUrl)
   const [stores, setStores] = useState<StoresState>({ when: null, grouped: false, open: new Set() })
   const overviewScroll = useRef(0)
-  const place = useRef<Place>({ tab, store })
-  place.current = { tab, store }
+  const place = useRef<Place>({ tab, store, teach })
+  place.current = { tab, store, teach }
 
   const load = useCallback(async () => {
     const { status, data, signIn } = await call('GET', '/state')
@@ -128,7 +130,12 @@ function App() {
       setToast({ text: reply.message, undo: path.startsWith('/edit/') || path === '/etf' })
       return null
     }
-    return { send, edit: (name, body) => send('POST', `/edit/${name}`, body) }
+    const ask: AppApi['ask'] = async (method, path, body) => {
+      const { status, data, signIn } = await call(method, path, body)
+      if (signIn) setSignedOut(true)
+      return status === 200 ? { data } : { error: data.error ?? 'That did not work.' }
+    }
+    return { send, ask, edit: (name, body) => send('POST', `/edit/${name}`, body) }
   }, [])
   const act = async (method: string, path: string) => { const problem = await api.send(method, path); if (problem) setToast({ text: problem, undo: false }) }
   const refresh = async () => { setRefreshing(true); await act('POST', '/refresh'); setRefreshing(false) }
@@ -156,7 +163,8 @@ function App() {
           {tab === 'Overview' && store == null && <StoresView view={stores} setView={setStores} dark={dark} goToStatements={() => { location.hash = 'statements' }} />}
           {tab === 'Portfolio' && <PortfolioView />}
           {tab === 'Tagesgeld' && <SavingsView />}
-          {tab === 'Statements' && <StatementsView signOut={() => void signOut()} refresh={refresh} />}
+          {teach != null && <TeachPage key={teach} id={teach} />}
+          {tab === 'Statements' && teach == null && <StatementsView signOut={() => void signOut()} refresh={refresh} />}
         </main>
       </div>
       <div className="toasts" role="status">{toast && <div className="toast"><span>{toast.text}</span>{toast.undo && state.canUndo && <button type="button" className="link" onClick={() => void act('POST', '/undo')}>Undo</button>}<button type="button" className="link" onClick={() => setToast(null)}>Close</button></div>}</div>

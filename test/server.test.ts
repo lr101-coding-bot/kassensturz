@@ -6,7 +6,8 @@ import { createApp, type Options } from '../src/server/app.ts'
 import { Db } from '../src/server/db.ts'
 import { UserError } from '../src/server/errors.ts'
 import type { PriceSource } from '../src/server/prices.ts'
-import type { State } from '../src/shared/types.ts'
+import type { State, TeachFile, TeachResult } from '../src/shared/types.ts'
+import { signedLayout, type Sample } from './pdf.ts'
 
 const TODAY = '2026-03-10'
 const prices: PriceSource = {
@@ -47,7 +48,7 @@ test('upload: stores are merged, own transfers and income kept apart, the same f
   const { spending } = first.state
   assert.deepEqual(spending.payments.map((p) => [p.store, p.cents]), [['Aldi', 1000], ['Aldi', 500]])
   assert.deepEqual(spending.stores.Aldi, { category: 'Groceries', regular: false })
-  assert.deepEqual(spending.own.map((o) => o.cents), [-20000])
+  assert.deepEqual(spending.transfers.map((o) => [o.name, o.cents, o.from, o.to]), [['Tagesgeld', 20000, 'account:DE12500105170000000001', null]])
   assert.deepEqual(spending.income.map((o) => [o.name, o.cents]), [['Max Beispiel', 2000]])
   assert.match((await upload(['again.csv', FEB])).message, /already read/)
 })
@@ -216,4 +217,64 @@ test('Nextcloud: reads new files from subfolders once, and changed ones again', 
     const wrong = await start({ nextcloud: { url, user: 'erika', password: 'no', folder: '' } }).send('POST', '/refresh')
     assert.match(wrong.message, /refused the user name or app password/)
   } finally { server.close() }
+})
+
+test('teaching a PDF layout: try, save, and files that failed before are read', async () => {
+  const { db, send } = start()
+  const rows: Sample[] = [['02.01', 'Lastschrift', 'ALDI SUED', ['KARLSRUHE'], -3050], ['03.01', 'Gehalt/Rente', 'Beispiel GmbH', ['Gehalt'], 245000], ['05.01', 'Lastschrift', 'REWE Markt', ['x'], -999]]
+  const upload = (...files: [string, Uint8Array][]) => { const form = new FormData(); for (const [n, b] of files) form.append('file', new File([b as Uint8Array<ArrayBuffer>], n)); return send('POST', '/statements', form) }
+  const first = await upload(['jan.pdf', signedLayout(rows, 100000)], ['feb.pdf', signedLayout(rows.map(([d, ...r]) => [d.replace('.01', '.02'), ...r] as Sample), 340951, { month: '02' })], ['x.pdf', new TextEncoder().encode('%PDF-1.4 broken')])
+  assert.deepEqual(first.state.files.map((f) => [f.name, f.teachable]).sort(), [['feb.pdf', true], ['jan.pdf', true], ['x.pdf', false]])
+  const id = first.state.files.find((f) => f.name === 'jan.pdf')!.id
+  const open = (await send('GET', `/teach/${id}`)) as unknown as TeachFile
+  const at = (t: string) => open.pages.flatMap((p) => p.texts).find((x) => x.text === t)!.id
+  const body = { bank: 'Musterbank', ...open.suggested, bookings: [{ date: at('02.01.2026'), name: at('Lastschrift ALDI SUED'), amount: at('-30,50'), out: true }, { date: at('03.01.2026'), name: at('Gehalt/Rente Beispiel GmbH'), amount: at('2.450,00'), out: false }] }
+  assert.match((await send('POST', `/teach/${id}/try`, { ...body, opening: 99999 })).error, /does not fit/)
+  const tried = (await send('POST', `/teach/${id}/try`, body)) as unknown as TeachResult
+  assert.deepEqual([tried.off, tried.bookings.length, tried.missed], [0, 3, []])
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM formats')!.n, 0, 'trying saves nothing')
+  assert.match((await send('POST', `/teach/${id}`, { ...body, closing: body.opening })).error, /do not add up/)
+  const saved = await send('POST', `/teach/${id}`, body)
+  assert.equal(saved.message, 'Musterbank learned. 2 new statements read, 6 bookings added.')
+  assert.deepEqual(saved.state.formats.map((f) => [f.bank, f.files]), [['Musterbank', 2]])
+  assert.deepEqual([...new Set(saved.state.spending.payments.map((p) => p.store))], ['Aldi', 'Rewe'])
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM files WHERE content IS NOT NULL')!.n, 0, 'PDFs are not kept once read')
+  assert.match((await send('GET', `/teach/${id}`)).error, /no longer listed/)
+  const removed = await send('DELETE', `/formats/${saved.state.formats[0].id}`)
+  assert.deepEqual([removed.state.formats, removed.state.spending.payments.length], [[], 4])
+})
+
+test('overlapping PDFs of one account: every booking counts once, totals and balances stay right', async () => {
+  const { send } = start()
+  const rows: Sample[] = [['02.01', 'Lastschrift', 'ALDI SUED', ['x'], -3000], ['03.01', 'Gehalt/Rente', 'Beispiel GmbH', ['x'], 245000], ['10.01', 'Lastschrift', 'REWE Markt', ['x'], -1000], ['10.01', 'Lastschrift', 'REWE Markt', ['y'], -1000], ['20.01', 'Lastschrift', 'LIDL', ['x'], -500], ['28.01', 'Lastschrift', 'DM', ['x'], -700]]
+  const upload = (...files: [string, Uint8Array][]) => { const form = new FormData(); for (const [n, b] of files) form.append('file', new File([b as Uint8Array<ArrayBuffer>], n)); return send('POST', '/statements', form) }
+  const { state } = await upload(['a.pdf', signedLayout(rows.slice(0, 5), 100000)])
+  const id = state.files[0].id, open = (await send('GET', `/teach/${id}`)) as unknown as TeachFile
+  const at = (t: string) => open.pages.flatMap((p) => p.texts).find((x) => x.text === t)!.id
+  const body = { bank: 'M', ...open.suggested, day: null, bookings: [{ date: at('02.01.2026'), name: at('Lastschrift ALDI SUED'), amount: at('-30,00') }, { date: at('03.01.2026'), name: at('Gehalt/Rente Beispiel GmbH'), amount: at('2.450,00') }], from: '2026-01-01', to: '2026-01-25' }
+  const a = (await send('POST', `/teach/${id}`, body)).state
+  assert.deepEqual([a.files[0].from, a.files[0].to], ['2026-01-01', '2026-01-25'])
+  // 10 to 28 January again, so three bookings are in both files.
+  const b = await upload(['b.pdf', signedLayout(rows.slice(2), 342000)])
+  assert.equal(b.message, '1 new statement read, 1 booking added. 3 bookings were already there from another file.')
+  assert.equal(b.state.spending.payments.length + b.state.spending.income.length, 6)
+  assert.equal(b.state.files.reduce((s, f) => s + f.elsewhere, 0), 3)
+  const on = (d: string) => b.state.wealth.history.find((h) => h.date === d)!.accounts
+  assert.deepEqual([on('2026-01-09'), on('2026-01-10'), on('2026-01-20'), on('2026-01-28'), on(TODAY)], [342000, 340000, 339500, 338800, 338800])
+  const file = b.state.files.find((f) => f.name === 'b.pdf')!
+  assert.match((await send('PUT', `/statements/${file.id}`, { to: '2026-01-20' })).error, /last booking is from 28.01.2026/)
+  const wide = (await send('PUT', `/statements/${file.id}`, { to: '2026-01-31' })).state
+  assert.equal(wide.files.find((f) => f.id === file.id)!.to, '2026-01-31')
+  assert.equal(wide.spending.payments.length, 5)
+})
+
+test('statements that meet on one day: equal purchases on both sides are two purchases', async () => {
+  const { upload } = start()
+  const giro = (rows: string) => `IBAN;DE12500105170000000001\n\nBuchung;Name;Verwendungszweck;Saldo;Betrag\n${rows}`
+  const a = giro('15.01.2026;REWE;x;980,00;-10,00\n10.01.2026;ALDI;x;990,00;-10,00\n')
+  let s = (await upload(['a.csv', a], ['b.csv', giro('20.01.2026;LIDL;x;965,00;-5,00\n15.01.2026;REWE;x;970,00;-10,00\n')])).state
+  assert.deepEqual(s.spending.payments.filter((p) => p.store === 'Rewe').length, 2)
+  // This one overlaps for real: it repeats the 15th.
+  s = (await upload(['c.csv', giro('20.01.2026;LIDL;x;965,00;-5,00\n15.01.2026;REWE;y;970,00;-10,00\n15.01.2026;REWE;x;980,00;-10,00\n')])).state
+  assert.deepEqual([s.spending.payments.filter((p) => p.store === 'Rewe').length, s.spending.payments.length], [2, 4])
 })
