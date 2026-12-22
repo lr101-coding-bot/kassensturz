@@ -186,21 +186,22 @@ test('sign-in: needed for everything, wrong passwords are slowed down, other sit
 })
 
 test('Nextcloud: reads new files from subfolders once, and changed ones again', async () => {
-  let feb = FEB, etag = 'one', downloads = 0
+  let feb = FEB, etag = 'one', downloads = 0, empty = false
   const server = createServer((req, res) => {
-    if (req.headers.authorization !== 'Basic ' + btoa('erika:app-pass')) return res.writeHead(401).end()
-    const root = '/cloud/remote.php/dav/files/erika/Finanzen/Kontoausz%C3%BCge/'
+    if (req.headers.authorization !== 'Basic ' + btoa('erika@example.org:app-pass')) return res.writeHead(401).end()
+    // Nextcloud answers with lowercase escapes and a bare @, unlike what encodeURIComponent sends.
+    const root = '/cloud/remote.php/dav/files/erika@example.org/Finanzen/Kontoausz%c3%bcge/', asked = decodeURIComponent(req.url!), at = (path: string) => asked === decodeURIComponent(path)
     const item = (href: string, extra: string) => `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${extra}</d:prop></d:propstat></d:response>`
     const dir = '<d:resourcetype><d:collection/></d:resourcetype>', file = (tag: string) => `<d:getetag>&quot;${tag}&quot;</d:getetag><d:resourcetype/>`
-    if (req.method === 'PROPFIND' && req.url === root) return res.writeHead(207).end(`<d:multistatus xmlns:d="DAV:">${item(root, dir)}${item(root + '2026/', dir)}${item(root + 'photo.jpg', file('x'))}${item('/cloud/remote.php/dav/files/erika/secret.csv', file('y'))}</d:multistatus>`)
-    if (req.method === 'PROPFIND' && req.url === root + '2026/') return res.writeHead(207).end(`<d:multistatus xmlns:d="DAV:">${item(root + '2026/', dir)}${item(root + '2026/feb%20x.csv', file(etag))}</d:multistatus>`)
-    if (req.method === 'GET' && req.url === root + '2026/feb%20x.csv') { downloads++; return res.end(feb) }
+    if (req.method === 'PROPFIND' && at(root)) return res.writeHead(207).end(`<d:multistatus xmlns:d="DAV:">${item(root, dir)}${empty ? '' : item(root + '2026/', dir)}${item(root + 'photo.jpg', file('x'))}${item('/cloud/remote.php/dav/files/erika@example.org/secret.csv', file('y'))}</d:multistatus>`)
+    if (req.method === 'PROPFIND' && at(root + '2026/')) return res.writeHead(207).end(`<d:multistatus xmlns:d="DAV:">${item(root + '2026/', dir)}${item(root + '2026/feb%20x.csv', file(etag))}</d:multistatus>`)
+    if (req.method === 'GET' && at(root + '2026/feb%20x.csv')) { downloads++; return res.end(feb) }
     res.writeHead(404).end()
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   try {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/cloud/`
-    const { send } = start({ nextcloud: { url, user: 'erika', password: 'app-pass', folder: '/Finanzen/Kontoauszüge' } })
+    const { send } = start({ nextcloud: { url, user: 'erika@example.org', password: 'app-pass', folder: '/Finanzen/Kontoauszüge' } })
     const first = await send('POST', '/refresh')
     assert.match(first.message, /1 new statement read, 4 bookings/)
     assert.equal(first.state.files[0].name, 'feb x.csv')
@@ -210,6 +211,8 @@ test('Nextcloud: reads new files from subfolders once, and changed ones again', 
     feb = feb.replace('-10,00', '-11,00'); etag = 'two'
     const changed = await send('POST', '/refresh')
     assert.deepEqual([changed.state.files.length, changed.state.spending.payments[0].cents], [1, 1100])
+    empty = true
+    assert.match((await send('POST', '/refresh')).message, /no PDF, CSV or Excel files/)
     const wrong = await start({ nextcloud: { url, user: 'erika', password: 'no', folder: '' } }).send('POST', '/refresh')
     assert.match(wrong.message, /refused the user name or app password/)
   } finally { server.close() }

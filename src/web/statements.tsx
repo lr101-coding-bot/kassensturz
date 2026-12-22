@@ -7,7 +7,7 @@ const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l
 const Bad = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17v.01" /><circle cx="12" cy="12" r="9.5" /></svg>
 const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
 
-export function StatementsView({ signOut }: { signOut: () => void }) {
+export function StatementsView({ signOut, refresh }: { signOut: () => void; refresh: () => Promise<void> }) {
   const { state: { files, nextcloud, names, spending, passwordLogin, wealth }, send, edit } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -41,8 +41,8 @@ export function StatementsView({ signOut }: { signOut: () => void }) {
         <header><h2>Nextcloud folder</h2>{nextcloud && !nextcloud.fromEnv && !connecting && <span className="acts"><button type="button" className="link" onClick={() => setConnecting(true)}>Change</button><Confirm sure="Disconnect" onConfirm={() => void send('DELETE', '/nextcloud')}>Disconnect</Confirm></span>}</header>
         {nextcloud && !connecting ? <p><b>/{nextcloud.folder.replace(/^\/+/, '')}</b> on {nextcloud.url.replace(/^https?:\/\//, '')}, as {nextcloud.user}. Refresh reads files it has not seen before, also from subfolders.</p> : (
           <>
-            <p>Connect the folder with your statements, and Refresh reads new ones. Create an app password in Nextcloud under Settings, Security.</p>
-            <LineForm action="Connect" submit={async (f) => { const problem = await send('PUT', '/nextcloud', { url: f.text('url'), user: f.text('user'), password: f.text('password'), folder: f.text('folder') }); if (!problem) setConnecting(false); return problem }}>
+            <p>Connect the folder with your statements, and the app reads them. Refresh looks for new ones. Create an app password in Nextcloud under Settings, Security.</p>
+            <LineForm action="Connect" submit={async (f) => { const problem = await send('PUT', '/nextcloud', { url: f.text('url'), user: f.text('user'), password: f.text('password'), folder: f.text('folder') }); if (!problem) { setConnecting(false); void refresh() } return problem }}>
               <Field label="Address"><input name="url" inputMode="url" placeholder="https://cloud.example.org" defaultValue={nextcloud?.url} required /></Field>
               <Field label="User name"><input name="user" autoComplete="off" defaultValue={nextcloud?.user} required /></Field>
               <Field label="App password"><input name="password" type="password" autoComplete="new-password" placeholder={nextcloud ? 'unchanged' : ''} required={!nextcloud} /></Field>

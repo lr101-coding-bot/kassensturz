@@ -156,7 +156,7 @@ function App() {
           {tab === 'Overview' && store == null && <StoresView view={stores} setView={setStores} dark={dark} goToStatements={() => { location.hash = 'statements' }} />}
           {tab === 'Portfolio' && <PortfolioView />}
           {tab === 'Tagesgeld' && <SavingsView />}
-          {tab === 'Statements' && <StatementsView signOut={() => void signOut()} />}
+          {tab === 'Statements' && <StatementsView signOut={() => void signOut()} refresh={refresh} />}
         </main>
       </div>
       <div className="toasts" role="status">{toast && <div className="toast"><span>{toast.text}</span>{toast.undo && state.canUndo && <button type="button" className="link" onClick={() => void act('POST', '/undo')}>Undo</button>}<button type="button" className="link" onClick={() => setToast(null)}>Close</button></div>}</div>

@@ -10,6 +10,11 @@ const unxml = (s: string) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all
   dec ? String.fromCodePoint(+dec) : hex ? String.fromCodePoint(parseInt(hex, 16)) : ({ quot: '"', amp: '&', lt: '<', gt: '>', apos: "'" } as Record<string, string>)[name] ?? all)
 const tag = (xml: string, name: string) => xml.match(new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, 'i'))?.[1]
 
+/** Paths are compared decoded: Nextcloud writes "%c3%bc" and "@" where encodeURIComponent writes "%C3%BC" and "%40". */
+function decoded(path: string) {
+  try { return decodeURIComponent(path).normalize() } catch { return path }
+}
+
 export class Nextcloud {
   readonly #root: URL
   readonly #auth: string
@@ -46,11 +51,11 @@ export class Nextcloud {
       for (const [, item] of xml.matchAll(/<(?:[\w-]+:)?response(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi)) {
         const child = new URL(unxml(tag(item, 'href') ?? ''), url)
         // Never leave the chosen folder, whatever the server lists.
-        if (child.origin !== this.#root.origin || !child.pathname.startsWith(this.#root.pathname)) continue
+        if (child.origin !== this.#root.origin || !decoded(child.pathname).startsWith(decoded(this.#root.pathname))) continue
         if (/<(?:[\w-]+:)?collection\b/i.test(item)) {
-          if (child.pathname !== url.pathname && depth < 4) await walk(child, depth + 1)
+          if (decoded(child.pathname) !== decoded(url.pathname) && depth < 4) await walk(child, depth + 1)
         } else {
-          const name = decodeURIComponent(child.pathname.split('/').at(-1)!)
+          const name = decoded(child.pathname.split('/').at(-1)!)
           if (READABLE.test(name) && !name.startsWith('.')) files.push({ path: child.pathname, name, etag: unxml(tag(item, 'getetag') ?? '') })
         }
       }
@@ -59,11 +64,11 @@ export class Nextcloud {
     return files
   }
 
-  async download(path: string): Promise<Uint8Array> {
+  /** The file, or null when it is larger than a statement can be */
+  async download(path: string): Promise<Uint8Array | null> {
     const res = await this.#request(new URL(path, this.#root), { method: 'GET' })
-    if (Number(res.headers.get('content-length')) > MAX_BYTES) throw new UserError('The file is larger than 20 MB.')
+    if (Number(res.headers.get('content-length')) > MAX_BYTES) { await res.body?.cancel(); return null }
     const bytes = new Uint8Array(await res.arrayBuffer())
-    if (bytes.length > MAX_BYTES) throw new UserError('The file is larger than 20 MB.')
-    return bytes
+    return bytes.length > MAX_BYTES ? null : bytes
   }
 }

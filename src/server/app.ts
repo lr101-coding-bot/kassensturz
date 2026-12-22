@@ -34,6 +34,8 @@ export interface Options {
 const COOKIE = 'kassensturz'
 const many = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`
 
+const NO_FILES = 'There are no PDF, CSV or Excel files in your Nextcloud folder.'
+
 export function createApp({ db, prices, password, nextcloud: fromEnv, web, today = now }: Options) {
   const app = new Hono()
   const auth = password ? new Auth(db, password) : null
@@ -131,13 +133,16 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
   api.post('/refresh', (c) => alone(async () => {
     const cloud = connection()
     const outcomes: Outcome[] = []
-    let problem = ''
+    let problem = '', found = 0
     if (cloud) {
       try {
         const nc = new Nextcloud(cloud)
-        for (const f of await nc.list()) {
+        const files = await nc.list()
+        found = files.length
+        for (const f of files) {
           if (f.etag && db.get('SELECT 1 FROM files WHERE path = ? AND etag = ? AND error IS NULL', f.path, f.etag)) continue
-          outcomes.push(await addFile(db, { name: f.name, path: f.path, etag: f.etag, source: 'nextcloud', bytes: await nc.download(f.path) }, today()))
+          const bytes = await nc.download(f.path)
+          outcomes.push(bytes ? await addFile(db, { name: f.name, path: f.path, etag: f.etag, source: 'nextcloud', bytes }, today()) : { result: 'failed', error: `${f.name} is larger than 20 MB.` })
         }
       } catch (e) {
         if (!(e instanceof UserError)) throw e
@@ -146,7 +151,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     }
     const failed = await refreshPrices(db, prices)
     if (outcomes.length) db.forgetUndo()
-    const read = summary(outcomes) || (problem ? '' : cloud ? 'No new statements in Nextcloud.' : 'Nextcloud is not connected yet; set it up under Statements.')
+    const read = summary(outcomes) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up under Statements.')
     const priced = failed.length ? `No new price for ${failed.join(', ')}.` : db.get('SELECT 1 FROM etfs') ? 'Prices are up to date.' : ''
     return reply(c, [read, problem, priced].filter(Boolean).join(' '))
   }))
@@ -180,7 +185,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     if (!next.user || !next.password) throw new UserError('User name and app password are needed.')
     const files = await new Nextcloud(next).list()
     db.set('nextcloud', JSON.stringify(next))
-    return reply(c, `Connected. ${many(files.length, 'statement file')} found; Refresh reads ${files.length === 1 ? 'it' : 'them'}.`)
+    return reply(c, files.length ? `Connected. Reading ${many(files.length, 'statement file')}…` : `Connected. ${NO_FILES}`)
   })
   api.delete('/nextcloud', (c) => { db.set('nextcloud', null); return reply(c, 'Nextcloud disconnected. Statements already read stay.') })
   api.put('/names', bodyLimit({ maxSize: 4096 }), async (c) => {
