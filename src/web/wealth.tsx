@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { daysIn } from '../shared/dates.ts'
-import type { Spending } from '../shared/types.ts'
+import type { Place, Spending } from '../shared/types.ts'
 import { StackChart } from './charts.tsx'
 import { dec, eur, LONG_MONTHS, nice, signed, sum } from './format.ts'
 import { useApp } from './hooks.ts'
@@ -8,7 +8,7 @@ import { useApp } from './hooks.ts'
 const monthAfter = (key: string) => { const [y, m] = key.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}` }
 
 /** The last twelve months that statements cover from beginning to end. A half month would distort every average. */
-function fullMonths({ from, upTo }: Spending): string[] {
+function fullMonths({ from, upTo }: Spending['everyday']): string[] {
   if (!from || !upTo) return []
   const months: string[] = []
   let key = +from.slice(8) <= 4 ? from.slice(0, 7) : monthAfter(from.slice(0, 7))
@@ -24,8 +24,8 @@ export function Wealth() {
   const now = wealth.history.at(-1)
   const total = now ? now.accounts + now.savings + now.portfolio : 0
 
-  const { payments, income, stores, upTo } = spending
-  const months = new Set(fullMonths(spending)), n = months.size
+  const { payments, income, stores } = spending, { upTo } = spending.everyday
+  const months = new Set(fullMonths(spending.everyday)), n = months.size
   const spentIn = (keep: (date: string) => boolean) => sum(payments.filter((p) => keep(p.date)), (p) => p.cents)
   const earnedIn = (keep: (date: string) => boolean) => sum(income.filter((p) => keep(p.date)), (p) => p.cents)
   const full = (d: string) => months.has(d.slice(0, 7)), current = (d: string) => d.startsWith(upTo?.slice(0, 7) ?? 'none')
@@ -39,7 +39,8 @@ export function Wealth() {
   if (n && earned > 0) figures.push(['Income you keep', `${dec(((earned - spent) / earned) * 100, 0)}\u00a0%`, `${eur((earned - spent) / n, 0)} a month, ${period}`])
   if (n && spent > 0 && cash > 0) figures.push(['Your cash would last', `${dec(cash / (spent / n), 1)} months`, `at ${eur(spent / n, 0)} spent a month`])
   if (n && bills > 0) figures.push(['Regular bills', `${eur(bills / n, 0)}`, earned > 0 ? `a month, ${dec((bills / earned) * 100, 0)}\u00a0% of income` : 'a month'])
-  const put = spending.transfers.filter((t) => full(t.date)).reduce((s, t) => s + (t.to === 'savings' || t.to === 'portfolio' ? t.cents : 0) - (t.from === 'savings' || t.from === 'portfolio' ? t.cents : 0), 0)
+  const saved = new Set<Place | null>(['savings', 'portfolio', ...wealth.accounts.filter((a) => a.kind === 'savings').map((a): Place => `account:${a.id}`)])
+  const put = spending.transfers.filter((t) => full(t.date)).reduce((s, t) => s + (saved.has(t.to) ? t.cents : 0) - (saved.has(t.from) ? t.cents : 0), 0)
   if (n && put) figures.push(['Moved to savings', eur(put / n, 0), 'a month, to Tagesgeld and Portfolio'])
   if (!now && !figures.length) return null
 
@@ -47,12 +48,12 @@ export function Wealth() {
   const cut = now ? `${+now.date.slice(0, 4) - 1}${now.date.slice(4)}` : ''
   const shown = year && long ? wealth.history.filter((h) => h.date >= cut) : wealth.history
   const layers = [
-    { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#statements', there: wealth.accounts.some((a) => a.counted && a.balance != null) },
-    { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.phases.length > 0 || savings.log.length > 0 },
-    { key: 'portfolio', name: 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
+    { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#statements', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
+    { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.phases.length > 0 || savings.log.length > 0 || wealth.accounts.some((a) => a.kind === 'savings' && a.balance != null) },
+    { key: 'portfolio', name: portfolio.bank ? `Portfolio, ${portfolio.bank}` : 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
   ] as const
   const there = layers.filter((l) => l.there)
-  const old = wealth.accounts.filter((a) => a.counted && a.balance != null).map((a) => a.asOf).sort()[0]
+  const old = wealth.accounts.filter((a) => a.kind === 'bank' && a.balance != null).map((a) => a.asOf).sort()[0]
   return (
     <section className="wealth">
       {now && <>

@@ -11,7 +11,7 @@ export const holderNames = (db: Db): string[] => JSON.parse(db.setting('names') 
 /** Files of one account share this; without an IBAN the bank's name has to do. */
 export const ACCOUNT = `COALESCE(NULLIF(f.iban, ''), NULLIF(f.bank, 'Other bank'), 'file ' || f.id)`
 
-interface Booking extends Entry { file: number; account: string }
+export interface Booking extends Entry { file: number; account: string }
 
 /**
  * Bookings of all files, each counted once. Files of one account may overlap (a PDF for June, a CSV for the year), so
@@ -46,12 +46,12 @@ interface Maybe { date: string; cents: number; account: string; drop: () => void
 const DAYS = 5
 
 /** Joins both halves of a transfer where both statements are there, and sends the others where the user said. */
-function pair(own: Moved[], maybe: Maybe[], routes: Map<string, Place>): Transfer[] {
+function pair(own: Moved[], maybe: Maybe[], routes: Map<string, Place>, savings: Set<string>): Transfer[] {
   const byCents = Map.groupBy(own, (m) => m.cents), others = Map.groupBy(maybe, (m) => m.cents)
   const used = new Set<object>()
   const nearest = <T extends { date: string; account: string }>(list: T[] | undefined, m: Moved, days: number) => {
     const target = routes.get(`${m.account}|${keyOf(m.name)}`)
-    return list?.filter((o) => !used.has(o) && o.account !== m.account && Math.abs(daysBetween(m.date, o.date)) <= days && (!target || target === `account:${o.account}`))
+    return list?.filter((o) => !used.has(o) && o.account !== m.account && Math.abs(daysBetween(m.date, o.date)) <= days && (!target || target === `account:${o.account}` || (target === 'savings' && savings.has(o.account))))
       .sort((a, b) => Math.abs(daysBetween(m.date, a.date)) - Math.abs(daysBetween(m.date, b.date)))[0]
   }
   const joined: Transfer[] = []
@@ -122,7 +122,8 @@ export function loadSpending(db: Db): Spending {
     if (found.type === 'store' && !found.brand && name !== CASH && !b.feeCents && TRANSFER.test(fold(b.kind))) half(payments.at(-1)!)
     if (b.feeCents) add(FEES, b.feeCents, { category: 'Cash and fees', regular: false })
   }
-  const transfers = pair(own, maybe, routes)
+  const savings = new Set(db.all('SELECT account FROM savings_accounts').map((r) => r.account as string))
+  const transfers = pair(own, maybe, routes, savings)
   if (dropped.size) {
     payments = payments.filter((p) => !dropped.has(p))
     income = income.filter((p) => !dropped.has(p))
@@ -134,7 +135,12 @@ export function loadSpending(db: Db): Spending {
   for (const s of Object.values(stores)) if (s.category && !categories.includes(s.category)) s.category = null
   const byDate = (a: { date: string }, b: { date: string }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
   payments.sort(byDate); income.sort(byDate); transfers.sort(byDate)
-  const dates = all.map((b) => b.purchasedOn).sort()
-  const upTo = db.get('SELECT MAX(to_date) AS d FROM files')?.d ?? null
-  return { payments, income, transfers, markedOwn: marked, stores, categories, from: dates[0] ?? null, upTo: upTo && dates.length && upTo < dates.at(-1)! ? dates.at(-1)! : upTo }
+  const ends = db.all(`SELECT ${ACCOUNT} AS account, MAX(f.to_date) AS d FROM files f WHERE f.error IS NULL GROUP BY 1`)
+  const range = (keep: (account: string) => boolean) => {
+    const dates = all.filter((b) => keep(b.account)).map((b) => b.purchasedOn).sort()
+    const upTo: string | null = ends.filter((e) => keep(e.account)).map((e) => e.d as string).sort().at(-1) ?? null
+    return { from: dates[0] ?? null, upTo: upTo && dates.length && upTo < dates.at(-1)! ? dates.at(-1)! : upTo }
+  }
+  const whole = range(() => true), everyday = range((a) => !savings.has(a))
+  return { payments, income, transfers, markedOwn: marked, stores, categories, ...whole, everyday: everyday.from ? everyday : whole }
 }

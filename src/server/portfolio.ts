@@ -62,5 +62,5 @@ export function loadPortfolio(db: Db, today: string): Portfolio & { valueAt: Val
     for (let d = today; d >= start; d = addDays(d, -step)) dates.unshift(d)
     for (const date of dates) history.push({ date, ...valueAt(date) })
   }
-  return { etfs, trades: trades.toReversed(), history, valueAt }
+  return { bank: db.get('SELECT bank FROM depot')?.bank ?? null, etfs, trades: trades.toReversed(), history, valueAt }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { dec, eur, nice, parseNumber } from './format.ts'
 
 type Kind = 'euro' | 'number' | 'percent' | 'day' | 'date' | 'text'
@@ -15,6 +15,8 @@ interface EditProps {
   empty?: string
   /** Allows clearing the value */
   optional?: boolean
+  /** Offered while typing a text */
+  suggest?: string[]
   save: (value: Value) => Promise<string | null>
 }
 
@@ -25,12 +27,13 @@ const draftOf = (kind: Kind, value: Value, digits: number) =>
   value == null ? '' : kind === 'euro' ? dec((value as number) / 100) : kind === 'number' ? dec(value as number, digits, 6) : kind === 'percent' ? dec(value as number) : String(value)
 
 /** A value that turns into a field when clicked. Enter or leaving the field saves, Escape does not. */
-export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, save }: EditProps) {
+export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, suggest, save }: EditProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState('')
   const busy = useRef(false)
   const button = useRef<HTMLButtonElement>(null)
   const refocus = useRef(false)
+  const list = useId()
   useEffect(() => { if (draft === null && refocus.current) { refocus.current = false; button.current?.focus() } }, [draft])
 
   const close = (focus: boolean) => { refocus.current = focus; setDraft(null); setError('') }
@@ -62,7 +65,7 @@ export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, 
   return (
     <span className="editing">
       <input
-        autoFocus aria-label={label} aria-invalid={!!error} value={draft}
+        autoFocus list={suggest?.length ? list : undefined} aria-label={label} aria-invalid={!!error} value={draft}
         type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'text' || kind === 'date' ? undefined : kind === 'day' ? 'numeric' : 'decimal'}
         style={kind === 'date' ? undefined : { width: `${Math.max(kind === 'text' ? 16 : 6, draft.length + 3)}ch` }}
         onFocus={(e) => { if (kind !== 'date') e.target.select() }}
@@ -70,6 +73,7 @@ export function Edit({ kind, value, label, digits = 2, empty = 'Add', optional, 
         onBlur={() => commit(false)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(true) } else if (e.key === 'Escape') { e.stopPropagation(); close(true) } }}
       />
+      {!!suggest?.length && <datalist id={list}>{suggest.map((s) => <option key={s} value={s} />)}</datalist>}
       {error && <span className="err" role="alert">{error}</span>}
     </span>
   )

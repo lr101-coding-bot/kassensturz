@@ -36,10 +36,13 @@ const MIGRATIONS = [
    ALTER TABLE files ADD COLUMN content BLOB;
    ALTER TABLE files ADD COLUMN format INTEGER REFERENCES formats ON DELETE SET NULL;
    CREATE TABLE routes (account TEXT NOT NULL, name TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (account, name));`,
+  // joined: whether it is the money whose interest is calculated; NULL goes by the bank's name
+  `CREATE TABLE savings_accounts (account TEXT PRIMARY KEY, joined INTEGER);
+   CREATE TABLE depot (bank TEXT NOT NULL);`,
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
-const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes']
+const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'depot']
 
 type Row = Record<string, any>
 

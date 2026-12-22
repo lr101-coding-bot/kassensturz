@@ -35,7 +35,11 @@ If a file has balances, opening balance plus all bookings must give the closing 
 
 ## All money together
 
-The overview adds up bank accounts, Tagesgeld and portfolio for each day. Bank accounts need a balance in the statement and stay at the last known one until the next statement. If an account is also kept under Tagesgeld, take it out of the total on the Statements page, or it counts twice. The averages use the last twelve months that statements cover completely.
+The overview adds up bank accounts, Tagesgeld and portfolio for each day. Bank accounts need a balance in the statement and stay at the last known one until the next statement. Under Statements, Accounts, each account is a bank account, Tagesgeld or not in the total. The averages use the last twelve months that statements cover completely.
+
+## Tagesgeld accounts with statements
+
+An account marked as Tagesgeld counts there and no longer as a bank account. If its bank is also entered under “Banks and rates”, it is taken for the same money: on days its statements cover, their balance, bookings and interest replace the calculation, which goes on after the last statement. Otherwise it is added as a separate account. The Tagesgeld page shows which one applies and lets you change it. Accounts are told apart by IBAN; without one in the file, all files of a bank are one account.
 
 ## Transfers between own accounts
 

@@ -10,6 +10,10 @@ export const signed = (cents: number, digits = 2) => (cents > 0 ? '+' : '') + eu
 export const percent = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${dec(Math.abs(n), 0)}\u00a0%`
 export const nice = (d: string) => `${+d.slice(8)}\u00a0${MONTHS[+d.slice(5, 7) - 1]}\u00a0${d.slice(0, 4)}`
 export const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((t, x) => t + f(x), 0)
+/** "ING", or "ING …0001" when there are several accounts at that bank */
+export function accountName(a: { bank: string; iban: string | null }, all: { bank: string }[]) {
+  return `${a.bank ?? 'Bank account'}${a.iban && all.filter((x) => x.bank === a.bank).length > 1 ? ` …${a.iban.slice(-4)}` : ''}`
+}
 export const plural = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`
 
 /** Reads what people type here: "1.234,56", "5.000" (five thousand), "3,5", "3.5", "12 €". NaN if it is no number. */

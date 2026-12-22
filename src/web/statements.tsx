@@ -2,10 +2,12 @@ import { useRef, useState, type DragEvent } from 'react'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
 import { eur, nice, plural, signed } from './format.ts'
 import { useApp } from './hooks.ts'
+import type { AccountKind } from '../shared/types.ts'
 import { teachUrl } from './teach.tsx'
 
 const Good = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 const Bad = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17v.01" /><circle cx="12" cy="12" r="9.5" /></svg>
+const KINDS: [AccountKind, string][] = [['bank', 'Bank account'], ['savings', 'Tagesgeld'], ['none', 'Not in total']]
 const iban = (s: string) => (s.length > 12 ? `${s.slice(0, 4)} … ${s.slice(-4)}` : s)
 
 export function StatementsView({ signOut, refresh }: { signOut: () => void; refresh: () => Promise<void> }) {
@@ -88,11 +90,13 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
           <table className="list"><tbody>{wealth.accounts.map((a) => (
             <tr key={a.id}>
               <td className="wrap">{a.bank}<span className="small soft block">{a.iban && a.iban !== 'DEMO' ? `${iban(a.iban)}, ` : ''}as of {nice(a.asOf)}{a.since !== 0 && `, and ${signed(a.since)} moved ${a.since > 0 ? 'here' : 'away'} after it`}</span></td>
-              <td><label className="check"><input type="checkbox" checked={a.counted} onChange={(e) => void edit('account.count', { account: a.id, on: e.target.checked })} />In total</label></td>
+              <td><select className="small-select" aria-label={`What is ${a.bank}${a.iban ? ` ${iban(a.iban)}` : ''}?`} value={a.kind} onChange={(e) => void edit('account.kind', { account: a.id, kind: e.target.value })}>
+                {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select></td>
               <td className="num">{a.balance == null ? <span className="soft">No balance in its files</span> : eur(a.balance)}</td>
             </tr>
           ))}</tbody></table>
-          <p className="small soft hint">Take an account out of the total if you already track it as Tagesgeld, or it would count twice.</p>
+          <p className="small soft hint">Tagesgeld accounts are left out of your bank balance and appear under <a className="link" href="#tagesgeld">Tagesgeld</a> instead.</p>
         </section>
       )}
       <section className="panel">

@@ -157,8 +157,8 @@ test('total money: accounts, Tagesgeld and portfolio on every day', async () => 
   assert.deepEqual([w.history.at(-1)!.savings, w.month], [500000, 0], 'a balance typed in is not a gain')
   w = (await send('POST', '/etf', { isin: 'IE00BK5BQT80', shares: 10, paid: 2100, plan: 0, since: TODAY })).state.wealth
   assert.deepEqual([w.history.at(-1)!.portfolio, w.month], [210000, 0])
-  w = (await edit('account.count', { account: w.accounts[0].id, on: false })).state.wealth
-  assert.deepEqual([w.history.at(-1)!.accounts, w.accounts[0].counted], [0, false])
+  w = (await edit('account.kind', { account: w.accounts[0].id, kind: 'none' })).state.wealth
+  assert.deepEqual([w.history.at(-1)!.accounts, w.accounts[0].kind], [0, 'none'])
 })
 
 test('wrong input is refused with a reason and changes nothing', async () => {

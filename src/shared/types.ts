@@ -49,6 +49,8 @@ export interface Spending {
   categories: string[]
   from: string | null
   upTo: string | null
+  /** The same without Tagesgeld accounts, whose statements often cover a whole year */
+  everyday: { from: string | null; upTo: string | null }
 }
 
 export interface Etf {
@@ -78,6 +80,8 @@ export interface Trade {
 }
 
 export interface Portfolio {
+  /** Where the shares are held, if the user said so */
+  bank: string | null
   etfs: Etf[]
   trades: Trade[]
   history: { date: string; value: number; paid: number }[]
@@ -103,7 +107,10 @@ export interface SavingsLine {
 export interface Savings {
   phases: Phase[]
   current: Phase | null
+  /** The calculated balance, corrected by the statements of joined accounts */
   balance: number
+  /** With Tagesgeld accounts that are followed by their statements alone */
+  total: number
   accrued: number
   interestThisYear: number
   interestTotal: number
@@ -113,7 +120,11 @@ export interface Savings {
   /** Whether deposits come from bank statements, and how many are too old for the first balance here */
   linked: boolean
   tooOld: number
+  /** Entries by hand that statements have replaced */
+  replaced: number
 }
+
+export type AccountKind = 'bank' | 'savings' | 'none'
 
 export interface Account {
   id: string
@@ -124,7 +135,9 @@ export interface Account {
   asOf: string
   /** Moved here (or away) after its last statement, as seen in another account's statement */
   since: number
-  counted: boolean
+  kind: AccountKind
+  /** Tagesgeld only: its statements correct the calculated balance. Otherwise it is added to it. */
+  joined: boolean
 }
 
 export interface WealthPoint { date: string; accounts: number; savings: number; portfolio: number }

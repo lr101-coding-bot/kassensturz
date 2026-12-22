@@ -102,11 +102,25 @@ export const edits: Record<string, (c: Context) => string> = {
     if (target === 'savings' && !db.get('SELECT 1 FROM phases') && !db.get('SELECT 1 FROM moves')) return 'Saved. Enter your bank and rate under Tagesgeld to see these transfers there.'
     return `Saved for all transfers called “${name}”, also future ones.`
   },
-  'account.count': ({ db, body }) => {
+  'account.kind': ({ db, body, today }) => {
+    const account = text(body, 'account', 'The account', 60), kind = body.kind
+    const found = db.get(`SELECT f.bank FROM files f WHERE ${ACCOUNT} = ? AND f.error IS NULL ORDER BY f.to_date DESC`, account)
+    if (!found) throw new UserError('This account no longer exists. Reload the page.')
+    if (kind !== 'bank' && kind !== 'savings' && kind !== 'none') throw new UserError('An account cannot be that.')
+    db.run('DELETE FROM uncounted_accounts WHERE account = ?', account)
+    db.run('DELETE FROM savings_accounts WHERE account = ?', account)
+    if (kind === 'none') { db.run('INSERT INTO uncounted_accounts VALUES (?)', account); return `${found.bank} is no longer counted in your total.` }
+    if (kind === 'bank') return `${found.bank} now counts as a bank account.`
+    db.run('INSERT INTO savings_accounts VALUES (?, NULL)', account)
+    const { held, phases } = loadSavings(db, today)
+    const a = held.find((h) => h.id === account)!
+    if (!a.valueOn) return `${found.bank} is now Tagesgeld, but its files show no balance to add.`
+    return `${found.bank} now counts as Tagesgeld${!phases.length ? '' : a.joined ? '. Its statements replace the calculated balance' : ', in addition to the balance calculated there'}.`
+  },
+  'account.joined': ({ db, body }) => {
     const account = text(body, 'account', 'The account', 60)
-    if (body.on === true) db.run('DELETE FROM uncounted_accounts WHERE account = ?', account)
-    else db.run('INSERT OR IGNORE INTO uncounted_accounts VALUES (?)', account)
-    return body.on === true ? 'Counted in your total.' : 'No longer counted in your total.'
+    if (!db.run('UPDATE savings_accounts SET joined = ? WHERE account = ?', body.on === true ? 1 : 0, account).changes) throw new UserError('This account is not Tagesgeld.')
+    return body.on === true ? 'Its statements now replace the calculated balance.' : 'It is now counted in addition to the calculated balance.'
   },
   'category.rename': ({ db, body }) => {
     const from = text(body, 'name', 'The category', 30), to = text(body, 'to', 'The category', 30)
@@ -126,6 +140,13 @@ export const edits: Record<string, (c: Context) => string> = {
   },
 
   /* portfolio */
+  'portfolio.bank': ({ db, body }) => {
+    db.run('DELETE FROM depot')
+    if (body.value == null) return 'Bank removed from your portfolio.'
+    const bank = text(body, 'value', 'The bank', 40)
+    db.run('INSERT INTO depot VALUES (?)', bank)
+    return `Your portfolio is at ${bank}.`
+  },
   'etf.set': ({ db, body, today }) => {
     const e = row(db, 'etfs', body)
     const now = loadPortfolio(db, today).etfs.find((x) => x.id === e.id)!
