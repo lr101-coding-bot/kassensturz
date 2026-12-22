@@ -5,6 +5,7 @@ import { guess } from '../stores/brands.ts'
 import { CASH, FEES, identify, TRANSFER, type Me } from '../stores/identify.ts'
 import { fold, keyOf } from '../stores/fold.ts'
 import type { Db } from './db.ts'
+import { documents } from './holdings.ts'
 
 export const holderNames = (db: Db): string[] => JSON.parse(db.setting('names') ?? '[]')
 
@@ -85,6 +86,9 @@ function followers(db: Db): Map<number, number> {
   }))
 }
 
+const BOUGHT = /wertpapier(?:kauf|verkauf|abrechnung)|wertp\.? ?abrechn/
+const MAYBE_BOUGHT = /wertpapier|\bdepot|sparplan|\bisin\b|\bwkn\b|\border/
+
 export function loadSpending(db: Db): Spending {
   const me: Me = { names: holderNames(db), ibans: new Set(db.all('SELECT DISTINCT iban FROM files WHERE iban <> \'\'').map((r) => r.iban)) }
   const alias = new Map(db.all('SELECT * FROM aliases').map((r) => [r.recognised, r.store]))
@@ -95,14 +99,29 @@ export function loadSpending(db: Db): Spending {
   const spelling = new Map<string, string>()
   let payments: Payment[] = [], income: Flow[] = []
   const own: Moved[] = [], maybe: Maybe[] = [], dropped = new Set<object>()
-  const accounts = new Set(db.all(`SELECT DISTINCT ${ACCOUNT} AS account FROM files f`).map((r) => r.account as string))
+  const accounts = new Set(db.all(`SELECT DISTINCT ${ACCOUNT} AS account FROM files f WHERE f.depot IS NULL`).map((r) => r.account as string))
   const routes = new Map(db.all('SELECT * FROM routes').map((r) => [`${r.account}|${r.name}`, r.target as Place]))
   // An account whose statements were removed is no longer a destination.
   for (const [key, target] of routes) if (target.startsWith('account:') && !accounts.has(target.slice(8))) routes.delete(key)
   const stores: Record<string, StoreInfo> = {}
   const all = bookings(db)
 
+  const trades = [...documents(db).values()].flat().filter((d) => d.type === 'trade')
+  /** Money that went into shares or came back from them, by the bank's words or the matching depot document */
+  const shares = (b: Booking): Transfer | null => {
+    const words = fold(`${b.kind} ${b.name} ${b.text}`), sure = BOUGHT.test(words)
+    if (!sure && !MAYBE_BOUGHT.test(words)) return null
+    const doc = trades.findIndex((d) => d.cents === Math.abs(b.cents) && d.shares > 0 === b.cents < 0 && daysBetween(d.date, b.date) >= 0 && daysBetween(d.date, b.date) <= 7)
+    if (doc < 0 && !sure) return null
+    if (doc >= 0) trades.splice(doc, 1)
+    const here: Place = `account:${b.account}`, there = routes.get(`${b.account}|shares`) ?? 'portfolio'
+    return { date: b.date, arrived: doc >= 0 && there === 'portfolio' ? b.date : null, name: 'Shares', cents: Math.abs(b.cents), from: b.cents < 0 ? here : there, to: b.cents < 0 ? there : here, account: b.account }
+  }
+  const invested: Transfer[] = []
+
   for (const b of all) {
+    const bought = shares(b)
+    if (bought) { invested.push(bought); continue }
     const found = identify(b, me)
     const key = keyOf(found.name)
     const name = alias.get(key) ?? spelling.get(key) ?? spelling.set(key, found.name).get(key)!
@@ -123,7 +142,7 @@ export function loadSpending(db: Db): Spending {
     if (b.feeCents) add(FEES, b.feeCents, { category: 'Cash and fees', regular: false })
   }
   const savings = new Set(db.all('SELECT account FROM savings_accounts').map((r) => r.account as string))
-  const transfers = pair(own, maybe, routes, savings)
+  const transfers = [...pair(own, maybe, routes, savings), ...invested]
   if (dropped.size) {
     payments = payments.filter((p) => !dropped.has(p))
     income = income.filter((p) => !dropped.has(p))
@@ -135,7 +154,7 @@ export function loadSpending(db: Db): Spending {
   for (const s of Object.values(stores)) if (s.category && !categories.includes(s.category)) s.category = null
   const byDate = (a: { date: string }, b: { date: string }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
   payments.sort(byDate); income.sort(byDate); transfers.sort(byDate)
-  const ends = db.all(`SELECT ${ACCOUNT} AS account, MAX(f.to_date) AS d FROM files f WHERE f.error IS NULL GROUP BY 1`)
+  const ends = db.all(`SELECT ${ACCOUNT} AS account, MAX(f.to_date) AS d FROM files f WHERE f.error IS NULL AND f.depot IS NULL GROUP BY 1`)
   const range = (keep: (account: string) => boolean) => {
     const dates = all.filter((b) => keep(b.account)).map((b) => b.purchasedOn).sort()
     const upTo: string | null = ends.filter((e) => keep(e.account)).map((e) => e.d as string).sort().at(-1) ?? null

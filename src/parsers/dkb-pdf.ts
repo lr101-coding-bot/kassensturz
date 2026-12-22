@@ -51,6 +51,21 @@ function tableRows(pages: TextPiece[][]): Row[] {
   return rows
 }
 
+/**
+ * The fee of another bank's cash machine in euro cents. Abroad it is printed in the local currency, for example
+ * "1 Euro=35,00000000 THB Fremdentgelt 210,00 THB". Spaces are ignored, as DKB cuts texts anywhere.
+ */
+export function machineFee(text: string): number {
+  const all = text.replace(/\s/g, '')
+  const fee = all.match(/Fremdentgelt(\d[\d.]*,\d{2})([A-Z]{3})?/)
+  if (!fee) return 0
+  if (!fee[2] || fee[2] === 'EUR') return toCents(fee[1])
+  const rate = all.match(new RegExp(`1Euro=(\\d[\\d.]*(?:,\\d+)?)${fee[2]}`))
+  const perEuro = rate ? Number(rate[1].replaceAll('.', '').replace(',', '.')) : 0
+  // Without a rate the fee stays part of the amount, which is always in euros.
+  return perEuro ? Math.round(toCents(fee[1]) / perEuro) : 0
+}
+
 function toEntry(row: Row): Entry {
   const [title = '', ...details] = row.text
   if (!row.amount) throw new StatementError(`No amount found for the booking on ${row.date}: ${title}`)
@@ -59,7 +74,6 @@ function toEntry(row: Row): Entry {
   // Card texts start with "merchant/city/country" in one run, so a space at the cut is never real: "Kar lsruhe".
   if (/Karte|Geldautomat/.test(kind) && text[CHUNK] === ' ') text = text.slice(0, CHUNK) + text.slice(CHUNK + 1)
   const cardTime = text.match(/(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}/)
-  const fee = text.match(/Fremdentgelt (\d+,\d{2})/)
   return {
     date: row.date!,
     purchasedOn: cardTime?.[1] ?? (valueDate ? isoDate(valueDate) : row.date!),
@@ -68,7 +82,7 @@ function toEntry(row: Row): Entry {
     name: '',
     text,
     iban: '',
-    feeCents: fee ? toCents(fee[1]) : 0,
+    feeCents: machineFee(text),
   }
 }
 

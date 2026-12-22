@@ -164,6 +164,18 @@ h1 + .panel { margin-top: 18px }
 .tiles .end { margin-top: auto }
 .billbar { width: 100%; margin-top: 4px; border: 0; background: var(--seg); border-radius: 4px; padding: 10px 11px; display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums }
 .billbar:hover { background: var(--seg-h) }
+.pie { flex: 1; display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: center }
+.pie svg { flex: 2 1 125px; max-width: 200px; min-width: 0; display: block }
+.pie path, .pie circle { stroke: var(--panel); stroke-width: 2; stroke-linejoin: round; cursor: pointer; transition: opacity .15s }
+.pie svg:hover > :not(:hover) { opacity: .55 }
+.pie ul { flex: 3 1 220px; list-style: none; margin: 0; padding: 0 }
+.pie button { width: 100%; border: 0; background: none; border-radius: 4px; padding: 5px 4px; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 7px; line-height: 1.25; align-items: center; text-align: left; font-variant-numeric: tabular-nums }
+.pie button:hover { background: var(--tint) }
+.pie i { width: 10px; height: 10px; border-radius: 50% }
+.pie button span { overflow-wrap: anywhere }
+.pie em { font-style: normal; color: var(--soft); font-size: 13px }
+.pie b { text-align: right; min-width: 46px }
+.legend i.block-key { width: 10px; height: 10px }
 .cal { display: grid; gap: 3px; flex: 1 }
 .cal.month { grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(46px, 1fr) }
 .cal.year { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(64px, 1fr) }
@@ -224,6 +236,19 @@ a.name { color: inherit; text-decoration: none }
 .folds summary .num { margin-left: auto }
 .folds table { margin-top: 10px }
 
+.track + .track, .line + .track { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px }
+.track > header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px }
+.track h3 { font-size: 16px; overflow-wrap: anywhere }
+.track h3 i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px }
+.track > header b { font-size: 17px }
+.track > p .link { font-weight: 400; padding: 0 2px }
+.track .scroll { margin-top: 12px }
+.phases td.wrap { min-width: 150px; overflow-wrap: break-word }
+.track-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px }
+.track-acts > span:first-child { margin-right: auto }
+.track-acts .btn { min-height: 34px; padding: 4px 11px }
+.track-acts .small-select { width: 210px }
+
 .held { color: var(--soft); margin: 2px 0 0 }
 .transfers select, .small-select { width: 170px; height: 34px; font-size: 14px; padding: 3px 8px }
 .transfers td { vertical-align: middle }
@@ -274,6 +299,8 @@ a.btn { text-decoration: none }
 .tree .row > .link:hover { color: var(--ink) }
 .tree .folder { display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; padding: 6px 0; border-radius: 4px }
 .tree .folder b { overflow-wrap: anywhere }
+.tree .done { min-height: 0 }
+.tree .done > :last-child { flex: none; max-width: 45% }
 .tree .why { border-top: 1px solid var(--line); padding: 7px 0; font-size: 14px; color: var(--soft) }
 .teach { display: grid; gap: 18px; align-items: start; margin-top: 16px }
 .teach .guide { position: sticky; top: 0; z-index: 3; background: var(--tint); border-radius: 6px; padding: 10px 12px }
@@ -349,6 +376,10 @@ a.btn { text-decoration: none }
   .cal.life { gap: 2px }
   .folds summary .small:not(:has(.est)) { display: none }
   .transfers select, .small-select { width: 128px }
+  /* Bank and balance on the first line, what it is and Remove below */
+  .accounts tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line) }
+  .list.accounts td { border: 0; padding: 0 }
+  .accounts td:nth-child(2) { grid-area: 2 / 1 }
   /* What and amount on the first line, date and shares below */
   .stacked thead { display: none }
   .stacked tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 10px 0; border-top: 1px solid var(--line) }
@@ -363,6 +394,8 @@ a.btn { text-decoration: none }
   input:not([type=checkbox]), select, .editing input:not([type=checkbox]) { font-size: 16px }
 }
 @media (min-width: 760px) {
+  .phases { table-layout: fixed }
+  .phases th:first-child { width: 34% }
   .two { grid-template-columns: 1fr 1fr }
 }
 @media (min-width: 1040px) {
@@ -380,7 +413,9 @@ a.btn { text-decoration: none }
   .dash { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr) }
   .pace { grid-area: 1 / 1 }
   .when-spent { grid-area: 1 / 2 }
-  .where { grid-area: 2 / 1 / auto / span 2 }
+  .in-out { grid-area: 2 / 1 }
+  .by-category { grid-area: 2 / 2 }
+  .where { grid-area: 3 / 1 / auto / span 2 }
 }
 @media (pointer: coarse) {
   .link, .edit { padding-block: 6px; margin-block: -6px }
@@ -390,3 +425,6 @@ a.btn { text-decoration: none }
   .heads { height: auto }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+
+.sold { margin-top: 10px }
+.sold summary { width: fit-content; list-style: none }

@@ -1,6 +1,7 @@
 import { addDays, daysBetween, nextMonth } from '../shared/dates.ts'
 import type { Etf, Portfolio, Trade } from '../shared/types.ts'
 import type { Db } from './db.ts'
+import { combine, documents, type Own } from './holdings.ts'
 
 interface Price { date: string; price: number; manual: number }
 
@@ -30,12 +31,20 @@ function runPlan(db: Db, etf: Record<string, any>, today: string) {
 
 export type ValueAt = (date: string) => { value: number; paid: number }
 
-export function loadPortfolio(db: Db, today: string): Portfolio & { valueAt: ValueAt } {
-  const trades = db.all('SELECT * FROM trades ORDER BY date, id').map((t) => ({ ...t, estimated: !!t.estimated }) as Trade)
-  const prices = new Map<string, Price[]>()
+export function loadPortfolio(db: Db, today: string): Portfolio & { valueAt: ValueAt; own: Map<number, Own> } {
+  const byHand = Map.groupBy(db.all('SELECT * FROM trades ORDER BY date, id').map((t) => ({ ...t, estimated: !!t.estimated }) as Trade), (t) => t.etf)
+  const docs = documents(db), prices = new Map<string, Price[]>()
+  for (const e of db.all('SELECT DISTINCT symbol FROM etfs')) prices.set(e.symbol, pricesOf(db, e.symbol))
+  const own = new Map<number, Own>()
+  const trades = db.all('SELECT id, isin, symbol FROM etfs').flatMap((e) => {
+    const list = prices.get(e.symbol)!
+    const both = combine(byHand.get(e.id) ?? [], docs.get(e.isin) ?? [], e.id, (date) => (lastUpTo(list, date) ?? list[0])?.price ?? 0)
+    own.set(e.id, both.own)
+    return both.trades
+  }).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   const etfs = db.all('SELECT * FROM etfs ORDER BY id').map((e): Etf => {
     const mine = trades.filter((t) => t.etf === e.id)
-    const history = prices.get(e.symbol) ?? prices.set(e.symbol, pricesOf(db, e.symbol)).get(e.symbol)!
+    const history = prices.get(e.symbol)!
     const last = lastUpTo(history, today)
     return {
       id: e.id, isin: e.isin, name: e.name, symbol: e.symbol,
@@ -62,5 +71,5 @@ export function loadPortfolio(db: Db, today: string): Portfolio & { valueAt: Val
     for (let d = today; d >= start; d = addDays(d, -step)) dates.unshift(d)
     for (const date of dates) history.push({ date, ...valueAt(date) })
   }
-  return { bank: db.get('SELECT bank FROM depot')?.bank ?? null, etfs, trades: trades.toReversed(), history, valueAt }
+  return { bank: db.get('SELECT bank FROM depot')?.bank ?? null, etfs, trades: trades.toReversed(), history, valueAt, own }
 }

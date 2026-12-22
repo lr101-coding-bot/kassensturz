@@ -14,7 +14,7 @@ export function loadWealth(today: string, held: Held[], portfolio: Portfolio, sa
   const at = (date: string): WealthPoint => ({ date, accounts: own.reduce((s, a) => s + a.valueOn!(date), 0) + onTheWay.reduce((s, w) => s + (w.from <= date && date < w.until ? w.cents : 0), 0), savings: savedOn(date), portfolio: valueAt(date).value })
   const total = (p: WealthPoint) => p.accounts + p.savings + p.portfolio
 
-  const accounts = held.map(({ first, end, bookings, arrivals, valueOn, ...account }) => account)
+  const accounts = held.map(({ end, leaves, bookings, arrivals, valueOn, ...account }) => account)
   const start = [...held.filter((a) => a.kind !== 'none' && a.valueOn).map((a) => a.first), portfolio.trades.at(-1)?.date, savings.history[0]?.date].filter((d) => d != null).sort()[0]
   if (!start || start > today) return { accounts, history: [], month: 0, year: 0 }
   const step = Math.max(1, Math.ceil(daysBetween(start, today) / POINTS))

@@ -61,8 +61,12 @@ function cents(cell: string) {
 const BANKS: [RegExp, string][] = [
   [/\bsparda/, 'Sparda'], [/\bing(?: diba)?\b/, 'ING'], [/\bdkb\b|deutsche kreditbank/, 'DKB'], [/volkswagen bank|\bvw bank/, 'VW Bank'],
   [/comdirect/, 'comdirect'], [/consorsbank/, 'Consorsbank'], [/commerzbank/, 'Commerzbank'], [/sparkasse/, 'Sparkasse'],
-  [/volksbank|raiffeisen/, 'Volksbank'], [/\bn26\b/, 'N26'], [/trade republic/, 'Trade Republic'], [/postbank/, 'Postbank'], [/deutsche bank/, 'Deutsche Bank'],
+  [/volksbank|raiffeisen/, 'Volksbank'], [/\bn26\b/, 'N26'], [/trade republic/, 'Trade Republic'], [/postbank/, 'Postbank'], [/scalable capital/, 'Scalable Capital'], [/onvista/, 'onvista'], [/s broker/, 'S Broker'], [/deutsche bank/, 'Deutsche Bank'],
 ]
+
+/** The bank a text is from. Its own BIC is a surer sign than names, as shares of a bank carry its name too. */
+export const bankIn = (text: string): string | null =>
+  /BYLADEM1001|DE137178746/.test(text) ? 'DKB' : /INGDDEFF/.test(text) ? 'ING' : BANKS.find(([p]) => p.test(words(text)))?.[1] ?? null
 
 /** Every balance must follow from its neighbour, whichever way round the bank sorts. Returns the newest balance. */
 function checkBalances(rows: { cents: number; balance: number; line: number }[]): number {

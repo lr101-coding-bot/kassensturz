@@ -4,7 +4,7 @@ import { useNarrow, useSize } from './hooks.ts'
 import { tip } from './tooltip.tsx'
 
 /** Round steps for about five grid lines, in cents */
-function scale(max: number) {
+export function scale(max: number) {
   const magnitude = 10 ** Math.floor(Math.log10(Math.max(max, 100) / 5))
   const step = [1, 2, 2.5, 5, 10].map((f) => f * magnitude).find((s) => max / s <= 5)!
   const top = Math.max(1, Math.ceil(max / step)) * step

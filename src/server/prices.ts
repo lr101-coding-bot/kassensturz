@@ -1,6 +1,7 @@
 import { berlinDate } from '../shared/dates.ts'
 import type { Db } from './db.ts'
 import { UserError } from './errors.ts'
+import { loadPortfolio } from './portfolio.ts'
 
 export interface Quote { symbol: string; name: string; prices: { date: string; price: number }[] }
 
@@ -73,11 +74,18 @@ export function savePrices(db: Db, quote: Quote) {
 /** Returns the names of ETFs whose price could not be read; the others are up to date. */
 export async function refreshPrices(db: Db, source: PriceSource): Promise<string[]> {
   const failed: string[] = []
-  for (const { symbol, name } of db.all('SELECT symbol, MIN(name) AS name FROM etfs GROUP BY symbol')) {
+  const { etfs, trades } = loadPortfolio(db, berlinDate(new Date()))
+  // What was sold completely needs no new prices.
+  const wanted = etfs.filter((e) => e.shares > 0.0005 || e.planCents || !trades.some((t) => t.etf === e.id))
+  for (const { symbol, name, isin } of new Map(wanted.map((e) => [e.symbol, e])).values()) {
     const last = db.get('SELECT MAX(date) AS d FROM prices WHERE symbol = ? AND manual = 0', symbol)?.d
     const recent = last && Date.now() - Date.parse(last) < 20 * 864e5
     try {
-      savePrices(db, await source.history(symbol, recent ? '1mo' : '10y'))
+      if (symbol === isin && isin.length === 12) {
+        const quote = await source.find(isin)
+        savePrices(db, quote)
+        db.run('UPDATE etfs SET symbol = ? WHERE isin = ?', quote.symbol, isin)
+      } else savePrices(db, await source.history(symbol, recent ? '1mo' : '10y'))
     } catch { failed.push(name) }
   }
   return failed

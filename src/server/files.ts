@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { isPdf, readStatement } from '../parsers/index.ts'
+import type { DepotDocument } from '../parsers/depot.ts'
+import { isPdf, readFile } from '../parsers/index.ts'
 import type { Format } from '../parsers/taught.ts'
 import { StatementError, type Statement } from '../parsers/types.ts'
 import { plain } from '../stores/fold.ts'
@@ -9,44 +10,47 @@ import { homePath } from './nextcloud.ts'
 import { bookings, holderNames } from './spending.ts'
 
 export interface NewFile { name: string; bytes: Uint8Array; source: FileInfo['source']; path?: string; etag?: string }
-export type Outcome = { result: 'added'; bookings: number } | { result: 'known' } | { result: 'failed'; error: string }
+export type Outcome = { result: 'added'; bookings: number; depot?: DepotDocument } | { result: 'known' } | { result: 'failed'; error: string }
 
 /** Kept only while a PDF cannot be read, so that its layout can be taught */
 const KEEP_BYTES = 5 * 1024 * 1024
 /** Marking places does not help with these. */
 const HOPELESS = /\(a scan\)|password|damaged/
+/** These neither, but a later version may read them, so they are kept. */
+const NOT_AN_ACCOUNT = /depot (?:document|list)/
 
 interface SavedFormat extends Format { id: number }
 const loadFormats = (db: Db): SavedFormat[] => db.all('SELECT id, rule FROM formats ORDER BY id DESC').map((r) => ({ ...JSON.parse(r.rule), id: r.id }))
 
 export async function addFile(db: Db, file: NewFile, now: string): Promise<Outcome> {
   const hash = createHash('sha256').update(file.bytes).digest('hex')
-  const known = db.get('SELECT id, error, closing FROM files WHERE hash = ?', hash)
+  const known = db.get('SELECT id, error, closing, depot FROM files WHERE hash = ?', hash)
   if (known && !known.error) {
     if (file.path) db.run('UPDATE files SET path = ?, etag = ? WHERE id = ?', file.path, file.etag ?? null, known.id)
     // Files read before balances were kept: add the balance now.
-    if (known.closing == null) {
-      const again = await readStatement(file.name, file.bytes).catch(() => null)
+    if (known.closing == null && !known.depot) {
+      const again = (await readFile(file.name, file.bytes).catch(() => null))?.statement
       if (again?.closingCents != null) db.run('UPDATE files SET closing = ? WHERE id = ?', again.closingCents, known.id)
     }
     return { result: 'known' }
   }
-  let statement: (Statement & { format?: Format }) | null = null, error: string | null = null
+  let statement: (Statement & { format?: Format }) | undefined, depot: DepotDocument | undefined, error: string | null = null
   try {
-    statement = await readStatement(file.name, file.bytes, loadFormats(db), now)
+    ({ statement, depot } = await readFile(file.name, file.bytes, loadFormats(db), now))
   } catch (e) {
     if (!(e instanceof StatementError)) console.error(`Could not read a ${file.name.split('.').at(-1)} file:`, e)
     error = e instanceof StatementError ? e.message : 'The file could not be read.'
   }
   db.transaction(() => {
     // A failed file is tried again after an update may have brought its parser. A changed file replaces its old version.
-    db.run('DELETE FROM files WHERE hash = ? OR (path IS NOT NULL AND path = ? AND (error IS NOT NULL OR ? IS NOT NULL))', hash, file.path ?? null, statement && 'ok')
-    const id = store(db, file, hash, now, statement, error)
+    db.run('DELETE FROM files WHERE hash = ? OR (path IS NOT NULL AND path = ? AND (error IS NOT NULL OR ? IS NOT NULL))', hash, file.path ?? null, error ? null : 'ok')
+    const id = store(db, file, hash, now, statement ?? null, error)
+    if (depot) storeDepot(db, Number(id), depot)
     if (error && isPdf(file.bytes) && file.bytes.length <= KEEP_BYTES && !HOPELESS.test(error)) db.run('UPDATE files SET content = ? WHERE id = ?', file.bytes, id)
     const format = (statement?.format as SavedFormat | undefined)?.id
     if (format) db.run('UPDATE files SET format = ? WHERE id = ?', format, id)
   })
-  return statement ? { result: 'added', bookings: statement.entries.length } : { result: 'failed', error: error! }
+  return depot ? { result: 'added', bookings: 0, depot } : statement ? { result: 'added', bookings: statement.entries.length } : { result: 'failed', error: error! }
 }
 
 export function store(db: Db, file: Omit<NewFile, 'bytes'>, hash: string, now: string, s: Statement | null, error: string | null) {
@@ -61,6 +65,13 @@ export function store(db: Db, file: Omit<NewFile, 'bytes'>, hash: string, now: s
   const names = holderNames(db)
   if (s.holder && !names.some((n) => plain(n) === plain(s.holder))) db.set('names', JSON.stringify([...names, s.holder]))
   return id
+}
+
+function storeDepot(db: Db, id: number, d: DepotDocument) {
+  db.run('UPDATE files SET depot = ?, bank = ?, from_date = ?, to_date = ?, checked = ? WHERE id = ?', d.title, d.bank, d.from, d.to, d.checked ? 1 : 0, id)
+  for (const e of d.entries) {
+    db.run('INSERT INTO depot_entries (file, type, date, isin, name, shares, cents, price, ref, plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, e.type, e.date, e.isin, e.name, e.shares, e.cents, e.price, e.ref, e.plan ? 1 : 0)
+  }
 }
 
 /** Tells whether the user excluded a file, or a folder it is in */
@@ -88,11 +99,11 @@ export function loadFiles(db: Db): FileInfo[] {
   const counted = new Map<number, number>()
   for (const b of bookings(db)) counted.set(b.file, (counted.get(b.file) ?? 0) + 1)
   const isExcluded = excluder(db)
-  return db.all(`SELECT f.id, f.name, f.path, f.source, f.added, f.error, f.bank, f.iban, f.from_date, f.to_date, f.checked, f.content IS NOT NULL OR f.path IS NOT NULL AS available,
-      (SELECT COUNT(*) FROM bookings b WHERE b.file = f.id) AS bookings FROM files f ORDER BY f.error IS NULL, COALESCE(f.to_date, f.added) DESC, f.id DESC`)
+  return db.all(`SELECT f.id, f.name, f.path, f.source, f.added, f.error, f.bank, f.iban, f.from_date, f.to_date, f.checked, f.depot, f.content IS NOT NULL OR f.path IS NOT NULL AS available,
+      (SELECT COUNT(*) FROM bookings b WHERE b.file = f.id) + (SELECT COUNT(*) FROM depot_entries d WHERE d.file = f.id) AS bookings FROM files f ORDER BY f.error IS NULL, COALESCE(f.to_date, f.added) DESC, f.id DESC`)
     .map((f) => ({
-      id: f.id, name: f.name, path: f.path && homePath(f.path), source: f.source, added: f.added, error: f.error, bank: f.bank, iban: f.iban, from: f.from_date, to: f.to_date, checked: !!f.checked, bookings: f.bookings, elsewhere: f.bookings - (counted.get(f.id) ?? 0),
-      teachable: !!f.error && !!f.available && /\.pdf$/i.test(f.name) && !HOPELESS.test(f.error),
+      id: f.id, name: f.name, path: f.path && homePath(f.path), source: f.source, added: f.added, error: f.error, bank: f.bank, iban: f.iban, from: f.from_date, to: f.to_date, checked: !!f.checked, bookings: f.bookings, depot: f.depot, elsewhere: f.depot ? 0 : f.bookings - (counted.get(f.id) ?? 0),
+      teachable: !!f.error && !!f.available && /\.pdf$/i.test(f.name) && !HOPELESS.test(f.error) && !NOT_AN_ACCOUNT.test(f.error),
     }))
     .filter((f) => !f.error || !f.path || !isExcluded(f.path))
 }

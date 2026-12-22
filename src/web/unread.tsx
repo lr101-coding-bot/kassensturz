@@ -1,23 +1,25 @@
 import { useState } from 'react'
 import type { FileInfo } from '../shared/types.ts'
-import { plural } from './format.ts'
+import { nice, plural } from './format.ts'
 import { useApp } from './hooks.ts'
 import { teachUrl } from './teach.tsx'
 
-interface Folder { name: string; path: string; folders: Folder[]; files: FileInfo[]; count: number }
+/** `files` lie directly in it; the counts include the folders below */
+interface Folder { name: string; path: string; folders: Folder[]; files: FileInfo[]; failed: number; read: number }
 
 /** The folders below `root`, which is where reading starts. Folders above it are of no interest. */
 function treeOf(files: FileInfo[], root: string): Folder {
-  const top: Folder = { name: '', path: root, folders: [], files: [], count: 0 }
+  const top: Folder = { name: '', path: root, folders: [], files: [], failed: 0, read: 0 }
   for (const f of files) {
     const inside = f.path!.startsWith(root)
     let at = top, path = inside ? root : ''
-    at.count++
+    const kind = f.error ? 'failed' : 'read'
+    at[kind]++
     for (const name of f.path!.slice(path.length).split('/').slice(0, -1)) {
       path += `${name}/`
       let next = at.folders.find((x) => x.path === path)
-      if (!next) at.folders.push(next = { name, path, folders: [], files: [], count: 0 })
-      next.count++
+      if (!next) at.folders.push(next = { name, path, folders: [], files: [], failed: 0, read: 0 })
+      next[kind]++
       at = next
     }
     at.files.push(f)
@@ -29,26 +31,27 @@ function treeOf(files: FileInfo[], root: string): Folder {
 
 const Chevron = <svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
 
-/** Files that could not be read, as they lie in Nextcloud, and what the user excluded */
+/** All files as they lie in Nextcloud, with what could not be read and what the user excluded */
 export function Unread({ refresh }: { refresh: () => Promise<void> }) {
   const { state: { files, excluded, nextcloud }, edit } = useApp()
   const failed = files.filter((f) => f.error), uploaded = failed.filter((f) => !f.path)
   const folder = nextcloud?.folder.split('/').filter(Boolean).join('/').normalize()
   const root = folder ? `${folder}/` : ''
-  const tree = treeOf(failed.filter((f) => f.path), root)
+  const out = (path: string) => excluded.some((e) => (e.endsWith('/') ? path.startsWith(e) : path === e))
+  const tree = treeOf(files.filter((f) => f.path && !out(f.path)), root), any = tree.failed + tree.read > 0
   const short = (path: string) => (path.startsWith(root) ? path.slice(root.length) : path).replace(/\/$/, '')
-  if (!failed.length && !excluded.length) return null
+  if (!any && !uploaded.length && !excluded.length) return null
   return (
     <section className="panel folds">
-      <header><h2>Not read</h2><span className="small soft">{plural(failed.length, 'file')}</span></header>
-      {failed.length > 0 ? <p className="small soft tip-line">Teach one statement of a layout, and all others like it leave this list. Exclude folders that hold no statements.</p> : <p className="small soft tip-line">Every file was read.</p>}
-      {tree.count > 0 && <ul className="tree">
-        {tree.folders.map((f) => <Branch key={f.path} folder={f} open={failed.length <= 8 || (tree.folders.length === 1 && !tree.files.length)} />)}
+      <header><h2>{any ? 'Your folders' : 'Not read'}</h2><span className="small soft">{failed.length ? `${plural(failed.length, 'file')} not read` : any ? 'Every file was read' : ''}</span></header>
+      {failed.length > 0 && <p className="small soft tip-line">Teach one statement of a layout, and all others like it are read too. Exclude folders that hold no statements.</p>}
+      {any && <ul className="tree">
+        {tree.folders.map((f) => <Branch key={f.path} folder={f} open={f.failed > 0 && (failed.length <= 8 || (tree.folders.length === 1 && !tree.files.length))} />)}
         <Files files={tree.files} />
       </ul>}
       {uploaded.length > 0 && <ul className="tree">
-        {tree.count > 0 && <li className="why">Uploaded by you</li>}
-        <Files files={uploaded} />
+        {any && <li className="why">Uploaded by you</li>}
+        <Failed files={uploaded} />
       </ul>}
       {excluded.length > 0 && (
         <details>
@@ -64,21 +67,36 @@ export function Unread({ refresh }: { refresh: () => Promise<void> }) {
 }
 
 function Branch({ folder, open: first }: { folder: Folder; open: boolean }) {
-  const { state: { files }, edit } = useApp()
+  const { edit } = useApp()
   const [open, setOpen] = useState(first)
-  const read = files.filter((f) => !f.error && f.path?.startsWith(folder.path)).length
+  const { failed, read } = folder
   return (
     <li>
       <div className="row">
-        <button type="button" className="folder" aria-expanded={open} onClick={() => setOpen(!open)}>{Chevron}<span><b>{folder.name}</b> <span className="small soft">{folder.count} not read{read > 0 && `, ${read} read`}</span></span></button>
+        <button type="button" className="folder" aria-expanded={open} onClick={() => setOpen(!open)}>{Chevron}<span><b>{folder.name}</b> <span className="small soft">{!failed ? read === 1 ? '1 file, read' : `all ${read} read` : `${failed} not read${read > 0 ? `, ${read} read` : ''}`}</span></span></button>
         <button type="button" className="link" aria-label={`Exclude folder ${folder.name}`} onClick={() => void edit('path.exclude', { path: folder.path, on: true })}>Exclude folder</button>
       </div>
-      {open && <ul>{folder.folders.map((f) => <Branch key={f.path} folder={f} open={folder.folders.length === 1 && !folder.files.length} />)}<Files files={folder.files} /></ul>}
+      {open && <ul>{folder.folders.map((f) => <Branch key={f.path} folder={f} open={f.failed > 0 && folder.folders.length === 1 && !folder.files.length} />)}<Files files={folder.files} /></ul>}
     </li>
   )
 }
 
+/** Unread files first; the read ones stay folded while something is left to do. */
 function Files({ files }: { files: FileInfo[] }) {
+  const [all, setAll] = useState(false)
+  const failed = files.filter((f) => f.error), read = files.filter((f) => !f.error)
+  return (
+    <>
+      <Failed files={failed} />
+      {read.length > 0 && failed.length > 0 && <li className="row"><button type="button" className="folder" aria-expanded={all} onClick={() => setAll(!all)}>{Chevron}<span className="small soft">{plural(read.length, 'file')} read</span></button></li>}
+      {(all || !failed.length) && read.map((f) => (
+        <li key={f.id} className="row done"><span>{f.name}</span><span className="small soft">{f.bank}{f.depot && ', Depot'}{f.to && `, ${nice(f.to)}`}</span></li>
+      ))}
+    </>
+  )
+}
+
+function Failed({ files }: { files: FileInfo[] }) {
   const { send, edit } = useApp()
   // Usually a whole folder fails for one reason; then it is said once.
   const same = files.length > 1 && files.every((f) => f.error === files[0].error)

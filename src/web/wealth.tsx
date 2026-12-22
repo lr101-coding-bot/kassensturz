@@ -39,7 +39,7 @@ export function Wealth() {
   if (n && earned > 0) figures.push(['Income you keep', `${dec(((earned - spent) / earned) * 100, 0)}\u00a0%`, `${eur((earned - spent) / n, 0)} a month, ${period}`])
   if (n && spent > 0 && cash > 0) figures.push(['Your cash would last', `${dec(cash / (spent / n), 1)} months`, `at ${eur(spent / n, 0)} spent a month`])
   if (n && bills > 0) figures.push(['Regular bills', `${eur(bills / n, 0)}`, earned > 0 ? `a month, ${dec((bills / earned) * 100, 0)}\u00a0% of income` : 'a month'])
-  const saved = new Set<Place | null>(['savings', 'portfolio', ...wealth.accounts.filter((a) => a.kind === 'savings').map((a): Place => `account:${a.id}`)])
+  const saved = new Set<Place | null>(['savings', 'portfolio', ...savings.tracks.map((t) => t.place), ...wealth.accounts.filter((a) => a.kind === 'savings').map((a): Place => `account:${a.id}`)])
   const put = spending.transfers.filter((t) => full(t.date)).reduce((s, t) => s + (saved.has(t.to) ? t.cents : 0) - (saved.has(t.from) ? t.cents : 0), 0)
   if (n && put) figures.push(['Moved to savings', eur(put / n, 0), 'a month, to Tagesgeld and Portfolio'])
   if (!now && !figures.length) return null
@@ -49,7 +49,7 @@ export function Wealth() {
   const shown = year && long ? wealth.history.filter((h) => h.date >= cut) : wealth.history
   const layers = [
     { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#statements', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
-    { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.phases.length > 0 || savings.log.length > 0 || wealth.accounts.some((a) => a.kind === 'savings' && a.balance != null) },
+    { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.tracks.length > 0 },
     { key: 'portfolio', name: portfolio.bank ? `Portfolio, ${portfolio.bank}` : 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
   ] as const
   const there = layers.filter((l) => l.there)

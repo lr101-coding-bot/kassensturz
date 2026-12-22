@@ -88,7 +88,7 @@ function App() {
   const [toast, setToast] = useState<{ text: string; undo: boolean } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [{ tab, store, teach }, setPlace] = useState(placeFromUrl)
-  const [stores, setStores] = useState<StoresState>({ when: null, grouped: false, open: new Set() })
+  const [stores, setStores] = useState<StoresState>({ when: null, grouped: false, pieBills: false, open: new Set() })
   const overviewScroll = useRef(0)
   const place = useRef<Place>({ tab, store, teach })
   place.current = { tab, store, teach }

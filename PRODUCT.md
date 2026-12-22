@@ -23,7 +23,7 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - Source: one Nextcloud folder. A Refresh button imports only files not seen before.
 - Views by month, year and lifetime.
 - Portfolio: number of shares per ETF plus Sparplan; value calculated from market prices.
-- Tagesgeld: interest rate, Sparplan and deposits; balance calculated from the rate. The bank can be switched every few months, keeping history.
+- Tagesgeld: interest rate, Sparplan and deposits; balance calculated from the rate. The bank can be switched every few months, keeping history. Several accounts run at the same time (confirmed).
 - Manual one-off corrections for portfolio and Tagesgeld.
 - Money received from other people counts as income (confirmed).
 - Transfers between own accounts are neither spending nor income.
@@ -32,6 +32,7 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - English UI, German bank terms kept, amounts formatted 1.234,56 € (confirmed).
 - Overview: key figures first, then all money together as a stacked chart (bank accounts, Tagesgeld, portfolio), then spending (confirmed).
 - A store opens its own page; only categories and regular bills unfold in the table (confirmed).
+- Overview, below Pace and Calendar: a pie by category (confirmed) next to income and spending (chosen by default, not confirmed).
 - Period, grouping and search are small and sit beside what they change (confirmed).
 - Spending dashboard: Pace, tiles and calendar under each other on phones, tiled on desktop. "By category" turns the tiles into categories and folds the table (confirmed).
 - Every number in Portfolio and Tagesgeld that is not calculated is changed by clicking it (confirmed).

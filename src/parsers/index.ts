@@ -1,3 +1,4 @@
+import { readDepot, type DepotDocument } from './depot.ts'
 import { dkbPdf } from './dkb-pdf.ts'
 import { readPdf } from './pdf.ts'
 import { readCsv, readExcel } from './sheet.ts'
@@ -26,10 +27,22 @@ export async function openFile(name: string, bytes: Uint8Array): Promise<Stateme
 
 export const isPdf = (bytes: Uint8Array) => startsWith(bytes, 0x25, 0x50, 0x44, 0x46)
 
-/** `formats` are the PDF layouts the user taught, newest first. They also get a try when a built-in parser fails. */
-export async function readStatement(name: string, bytes: Uint8Array, formats: Format[] = [], today = new Date().toISOString().slice(0, 10)): Promise<Statement & { format?: Format }> {
+/** Reads a file of any kind: a document about shares, or a statement of a bank account. */
+export async function readFile(name: string, bytes: Uint8Array, formats: Format[] = [], today?: string): Promise<{ statement?: Statement & { format?: Format }; depot?: DepotDocument }> {
   const file = await openFile(name, bytes)
-  if (isPdf(bytes) && !file.pages.flat().length) throw new StatementError('The PDF contains only pictures of text (a scan).')
+  try {
+    const depot = readDepot(file)
+    if (depot) return { depot }
+  } catch (problem) {
+    // An account statement may mention a purchase of shares. Only when it is none either does the first reason count.
+    try { return { statement: statementIn(file, formats, today) } } catch { throw problem }
+  }
+  return { statement: statementIn(file, formats, today) }
+}
+
+/** `formats` are the PDF layouts the user taught, newest first. They also get a try when a built-in parser fails. */
+function statementIn(file: StatementFile, formats: Format[], today = new Date().toISOString().slice(0, 10)): Statement & { format?: Format } {
+  if (file.pages.length && !file.pages.flat().length) throw new StatementError('The PDF contains only pictures of text (a scan).')
   const parser = parsers.find((p) => p.matches(file))
   let problem: unknown
   if (parser) {

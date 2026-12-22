@@ -1,10 +1,12 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { machineFee } from '../parsers/dkb-pdf.ts'
+import { sameBank } from '../stores/fold.ts'
 import { CATEGORIES } from '../stores/brands.ts'
 
 /** Each entry runs once, in order. Never change one that was released; add another. */
-const MIGRATIONS = [
+const MIGRATIONS: (string | ((db: Db) => void))[] = [
   `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
    CREATE TABLE sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
    CREATE TABLE files (
@@ -41,6 +43,45 @@ const MIGRATIONS = [
    CREATE TABLE depot (bank TEXT NOT NULL);`,
   // Paths as in Nextcloud; a folder ends with a slash
   `CREATE TABLE excluded (path TEXT PRIMARY KEY);`,
+  // depot: what kind of depot document a file is; NULL for statements of bank accounts
+  // total: which number a correction sets, 'shares' or 'paid'
+  `ALTER TABLE files ADD COLUMN depot TEXT;
+   ALTER TABLE trades ADD COLUMN total TEXT;
+   CREATE TABLE depot_entries (
+     id INTEGER PRIMARY KEY, file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, type TEXT NOT NULL, date TEXT NOT NULL, isin TEXT NOT NULL,
+     name TEXT NOT NULL, shares REAL NOT NULL, cents INTEGER, price REAL, ref TEXT NOT NULL, plan INTEGER NOT NULL);
+   CREATE INDEX depot_entries_file ON depot_entries (file);`,
+  // Fees of cash machines abroad were taken for euros.
+  (db) => {
+    for (const b of db.all(`SELECT id, text, fee FROM bookings WHERE fee > 0 AND text LIKE '%Fremdentgelt%'`)) {
+      const fee = machineFee(b.text)
+      if (fee !== b.fee) db.run('UPDATE bookings SET fee = ? WHERE id = ?', fee, b.id)
+    }
+  },
+  // Several Tagesgeld accounts at the same time, each on a track of its own
+  (db) => {
+    db.sql.exec(`
+      CREATE TABLE phases_new (id INTEGER PRIMARY KEY, track INTEGER NOT NULL DEFAULT 1, bank TEXT NOT NULL, rate REAL NOT NULL, from_date TEXT NOT NULL, until_date TEXT, UNIQUE (track, from_date));
+      INSERT INTO phases_new SELECT id, 1, bank, rate, from_date, until_date FROM phases; DROP TABLE phases; ALTER TABLE phases_new RENAME TO phases;
+      ALTER TABLE moves ADD COLUMN track INTEGER NOT NULL DEFAULT 1;
+      CREATE TABLE plans_new (track INTEGER NOT NULL DEFAULT 1, from_date TEXT NOT NULL, cents INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (track, from_date));
+      INSERT INTO plans_new SELECT 1, from_date, cents, day FROM savings_plans; DROP TABLE savings_plans; ALTER TABLE plans_new RENAME TO savings_plans;
+      ALTER TABLE savings_accounts RENAME TO savings_old;
+      CREATE TABLE savings_accounts (account TEXT PRIMARY KEY, track INTEGER NOT NULL)`)
+    const phases = db.all('SELECT bank FROM phases')
+    const begun = db.get(`SELECT MIN(d) AS d FROM (SELECT from_date AS d FROM phases UNION SELECT date FROM moves UNION SELECT from_date FROM savings_plans)`)!.d as string | null
+    let next = 2, free = !begun
+    for (const { account, joined } of db.all('SELECT * FROM savings_old')) {
+      const f = db.get(`SELECT f.bank, (SELECT MIN(g.from_date) FROM files g WHERE COALESCE(NULLIF(g.iban, ''), NULLIF(g.bank, 'Other bank'), 'file ' || g.id) = ?1 AND g.depot IS NULL) AS first
+        FROM files f WHERE COALESCE(NULLIF(f.iban, ''), NULLIF(f.bank, 'Other bank'), 'file ' || f.id) = ?1 AND f.error IS NULL AND f.depot IS NULL ORDER BY f.to_date DESC`, account)
+      const named = f && phases.some((p) => sameBank(p.bank, f.bank))
+      // An older account at a bank that is not listed was never part of the calculation. It only seemed to end when that began.
+      const same = f && begun && (joined == null ? named : joined && (named || f.first >= begun))
+      db.run('INSERT INTO savings_accounts VALUES (?, ?)', account, same || free ? 1 : next++)
+      if (!same) free = false
+    }
+    db.run('DROP TABLE savings_old')
+  },
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
@@ -59,7 +100,9 @@ export class Db {
     if (version > MIGRATIONS.length) throw new Error('The database was written by a newer version of Kassensturz.')
     for (let v = version; v < MIGRATIONS.length; v++) {
       this.transaction(() => {
-        this.sql.exec(MIGRATIONS[v])
+        const step = MIGRATIONS[v]
+        if (typeof step === 'string') this.sql.exec(step)
+        else step(this)
         if (v === 0) CATEGORIES.forEach((c, i) => this.run('INSERT INTO categories VALUES (?, ?)', c, i))
         this.sql.exec(`PRAGMA user_version = ${v + 1}`)
       })

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openFile, readStatement } from '../src/parsers/index.ts'
+import { openFile, readFile } from '../src/parsers/index.ts'
 import { chunksOf, learn, suggest, tryOut, type Chunk } from '../src/parsers/taught.ts'
 import type { Teaching } from '../src/shared/types.ts'
 import { columnsLayout, makePdf, signedLayout, typewriterLayout, type Sample } from './pdf.ts'
 
+const readStatement = async (...args: Parameters<typeof readFile>) => (await readFile(...args)).statement!
 const TODAY = '2026-03-10'
 const JAN: Sample[] = [
   ['02.01', 'Lastschrift', 'ALDI SUED', ['KARLSRUHE KAUFUMSATZ 30.12', 'ARN12345'], -3050],

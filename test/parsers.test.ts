@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dkbPdf } from '../src/parsers/dkb-pdf.ts'
-import { readStatement } from '../src/parsers/index.ts'
+import { readFile } from '../src/parsers/index.ts'
 import type { TextPiece } from '../src/parsers/types.ts'
 
 const at = (x: number, y: number, text: string): TextPiece => ({ x, y, width: 50, text })
@@ -25,6 +25,8 @@ const pages = (closing = '2.025,55') => [
     at(123, 630, 'Kontostand am 10.01.2026 um 18:02 Uhr'), at(529, 631, closing), at(394, 600, '-174,95'),
   ],
 ]
+
+const readStatement = async (name: string, content: Uint8Array) => (await readFile(name, content)).statement!
 
 test('DKB PDF: reads bookings across pages and checks the balance', () => {
   const file = { name: 'x.pdf', pages: pages(), rows: [] }

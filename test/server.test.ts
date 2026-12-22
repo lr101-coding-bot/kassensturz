@@ -131,14 +131,14 @@ test('Tagesgeld: interest, bank switch, Sparplan and a corrected balance', async
   // 1 € a day: 31 in January, then 28 days on 10.031 €
   assert.deepEqual(s.log.filter((l) => l.kind === 'interest').map((l) => l.cents), [2809, 3100])
   s = (await edit('phase.add', { bank: 'B', rate: 0, from: '2026-02-11' })).state.savings
-  assert.deepEqual([s.current!.bank, s.accrued, s.log.find((l) => l.note === 'Interest, A')!.date], ['B', 0, '2026-02-10'])
+  assert.deepEqual([s.tracks[0].current!.bank, s.accrued, s.log.find((l) => l.note === 'Interest, A')!.date], ['B', 0, '2026-02-10'])
   s = (await edit('savings.plan', { amount: 50, day: 15, from: '2026-01-01' })).state.savings
   assert.equal(s.log.filter((l) => l.kind === 'plan').length, 2)
   s = (await edit('savings.plan', { amount: 80 })).state.savings
-  assert.deepEqual([s.log.filter((l) => l.kind === 'plan').map((l) => l.cents), s.plan.cents, s.plan.next], [[5000, 5000], 8000, '2026-03-15'])
+  assert.deepEqual([s.log.filter((l) => l.kind === 'plan').map((l) => l.cents), s.tracks[0].plan.cents, s.tracks[0].plan.next], [[5000, 5000], 8000, '2026-03-15'])
   s = (await edit('savings.balance', { value: 12345.67 })).state.savings
   assert.equal(s.balance, 1234567)
-  s = (await edit('phase.set', { id: s.phases[0].id, field: 'rate', value: 4 })).state.savings
+  s = (await edit('phase.set', { id: s.tracks[0].phases[0].id, field: 'rate', value: 4 })).state.savings
   assert.equal(s.balance, 1234567, 'what the bank showed wins over recalculated interest')
   assert.match((await edit('move.add', { kind: 'out', amount: 99999, date: TODAY })).error, /more than the balance/)
 })

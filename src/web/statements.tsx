@@ -35,7 +35,7 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
       <h1>Statements</h1>
       <section className={over ? 'panel drop over' : 'panel drop'} {...drag}>
         <header><h2>Add statements</h2></header>
-        <p>Drop files here, or choose them. DKB’s PDFs are read right away. For PDFs of another bank, you mark two bookings once. CSV and Excel exports work for most banks.</p>
+        <p>Drop files here, or choose them. DKB’s PDFs are read right away. For PDFs of another bank, you mark two bookings once. CSV and Excel exports work for most banks. Depot documents (Wertpapierabrechnung, Sparplan, Depotauszug) go to your portfolio.</p>
         <input ref={input} type="file" multiple accept=".pdf,.csv,.xlsx,.txt" hidden onChange={(e) => void upload(e.target.files)} />
         <button type="button" className="btn" disabled={busy} onClick={() => input.current!.click()}>{busy ? 'Reading…' : 'Choose files'}</button>
         {error && <p className="err" role="alert">{error}</p>}
@@ -62,10 +62,10 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
             {shown.map((f) => (
               <tr key={f.id}>
                 <td className="wrap">{f.name}</td>
-                <td className="hide-s">{f.bank ?? '–'}{f.iban && f.iban !== 'DEMO' && <span className="small soft block">{iban(f.iban)}</span>}</td>
-                <td className="hide-s">{f.from && f.to ? <><Edit kind="date" value={f.from} label={`Start of ${f.name}`} save={(from) => send('PUT', `/statements/${f.id}`, { from })} /> – <Edit kind="date" value={f.to} label={`End of ${f.name}`} save={(to) => send('PUT', `/statements/${f.id}`, { to })} /></> : '–'}</td>
+                <td className="hide-s">{f.bank ?? '–'}{f.depot && <span className="small soft block">Depot: {f.depot}</span>}{f.iban && f.iban !== 'DEMO' && <span className="small soft block">{iban(f.iban)}</span>}</td>
+                <td className="hide-s">{f.depot && f.from && f.to ? (f.from === f.to ? nice(f.from) : `${nice(f.from)} – ${nice(f.to)}`) : f.from && f.to ? <><Edit kind="date" value={f.from} label={`Start of ${f.name}`} save={(from) => send('PUT', `/statements/${f.id}`, { from })} /> – <Edit kind="date" value={f.to} label={`End of ${f.name}`} save={(to) => send('PUT', `/statements/${f.id}`, { to })} /></> : '–'}</td>
                 <td className="num hide-s">{f.bookings}{f.elsewhere > 0 && <span className="small soft block">{f.elsewhere} also in another file</span>}</td>
-                <td>{f.checked ? <span className="state"><Good />Adds up</span> : <span className="state soft" data-tip="This file has no balances to compare the bookings with.">No balances</span>}</td>
+                <td>{f.checked ? <span className="state"><Good />Adds up</span> : f.depot ? <span className="state soft" data-tip={f.bookings ? 'It prints no price in euros to multiply the shares with.' : 'It changes no shares. The money is in your bank statements.'}>{f.bookings ? 'Not checked' : 'Nothing to add'}</span> : <span className="state soft" data-tip="This file has no balances to compare the bookings with.">No balances</span>}</td>
                 <td className="num"><Confirm sure="Remove" label={`Remove ${f.name}`} onConfirm={() => void send('DELETE', `/statements/${f.id}`)}>Remove</Confirm></td>
               </tr>
             ))}
@@ -87,17 +87,18 @@ export function StatementsView({ signOut, refresh }: { signOut: () => void; refr
       )}
       {wealth.accounts.length > 0 && (
         <section className="panel">
-          <header><h2>Accounts</h2></header>
-          <table className="list"><tbody>{wealth.accounts.map((a) => (
+          <header><h2>Banks and accounts</h2></header>
+          <table className="list accounts"><tbody>{wealth.accounts.map((a) => (
             <tr key={a.id}>
               <td className="wrap">{a.bank}<span className="small soft block">{a.iban && a.iban !== 'DEMO' ? `${iban(a.iban)}, ` : ''}as of {nice(a.asOf)}{a.since !== 0 && `, and ${signed(a.since)} moved ${a.since > 0 ? 'here' : 'away'} after it`}</span></td>
               <td><select className="small-select" aria-label={`What is ${a.bank}${a.iban ? ` ${iban(a.iban)}` : ''}?`} value={a.kind} onChange={(e) => void edit('account.kind', { account: a.id, kind: e.target.value })}>
                 {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select></td>
               <td className="num">{a.balance == null ? <span className="soft">No balance in its files</span> : eur(a.balance)}</td>
+              <td className="num"><Confirm sure={`Remove with ${plural(a.files, 'statement')}`} label={`Remove ${a.bank}${a.iban ? ` ${iban(a.iban)}` : ''}`} onConfirm={() => void send('DELETE', `/accounts/${encodeURIComponent(a.id)}`)}>Remove</Confirm></td>
             </tr>
           ))}</tbody></table>
-          <p className="small soft hint">Tagesgeld accounts are left out of your bank balance and appear under <a className="link" href="#tagesgeld">Tagesgeld</a> instead.</p>
+          <p className="small soft hint">Tagesgeld accounts are left out of your bank balance and appear under <a className="link" href="#tagesgeld">Tagesgeld</a> instead. Removing an account takes out all its statements and bookings. Its files stay in Nextcloud and are listed under “Excluded”, where you can bring them back.</p>
         </section>
       )}
       <section className="panel">

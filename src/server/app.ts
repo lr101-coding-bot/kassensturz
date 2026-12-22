@@ -9,6 +9,7 @@ import { StatementError, type Entry } from '../parsers/types.ts'
 import { isDate, today as now } from '../shared/dates.ts'
 import type { State } from '../shared/types.ts'
 import { plain } from '../stores/fold.ts'
+import { removeAccount } from './accounts.ts'
 import { Auth, SESSION_SECONDS } from './auth.ts'
 import { clearDemo } from './demo.ts'
 import { addEtf, edits, type Body } from './edits.ts'
@@ -18,6 +19,7 @@ import { addFile, excludedPaths, excluder, formatList, loadFiles, readAgain, typ
 import { homePath, MAX_BYTES, Nextcloud, type Connection } from './nextcloud.ts'
 import { learnFrom, openTeach, tryTeach } from './teach.ts'
 import { loadPortfolio, runPlans } from './portfolio.ts'
+import { addSecurities } from './securities.ts'
 import { refreshPrices, savePrices, type PriceSource } from './prices.ts'
 import { loadSavings } from './savings.ts'
 import { loadWealth } from './wealth.ts'
@@ -49,7 +51,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     const cloud = connection()
     const spending = loadSpending(db)
     const { savedOn, held, ...savings } = loadSavings(db, today(), spending)
-    const { valueAt, ...portfolio } = loadPortfolio(db, today())
+    const { valueAt, own: _own, ...portfolio } = loadPortfolio(db, today())
     return {
       today: today(), demo: db.setting('demo') === '1', canUndo: db.canUndo, passwordLogin: !!auth,
       spending, portfolio, savings, wealth: loadWealth(today(), held, portfolio, savings, valueAt, savedOn, spending.transfers), files: loadFiles(db), excluded: excludedPaths(db), formats: formatList(db),
@@ -126,15 +128,21 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
   }
   /** `before` = how many bookings counted before the import */
   const summary = (outcomes: Outcome[], before: number) => {
-    const added = outcomes.filter((o) => o.result === 'added'), failed = outcomes.filter((o) => o.result === 'failed')
+    const good = outcomes.filter((o) => o.result === 'added'), added = good.filter((o) => !o.depot), depot = good.flatMap((o) => o.depot ?? []), failed = outcomes.filter((o) => o.result === 'failed')
     const read = added.reduce((s, o) => s + o.bookings, 0), fresh = Math.max(0, bookings(db).length - before)
     const parts: string[] = []
     if (added.length) parts.push(`${many(added.length, 'new statement')} read, ${many(fresh, 'booking')} added.`)
     if (added.length && read > fresh) parts.push(`${many(read - fresh, 'booking was', 'bookings were')} already there from another file.`)
+    if (depot.length) {
+      const trades = depot.reduce((s, d) => s + d.entries.length, 0)
+      parts.push(`${many(depot.length, 'depot document')} read${trades ? `, with ${many(trades, 'entry', 'entries')} for your portfolio` : ''}.`)
+    }
     if (failed.length === 1) parts.push(`1 file could not be read: ${failed[0].error}`)
     else if (failed.length) parts.push(`${failed.length} files could not be read. See Statements.`)
     return parts.join(' ')
   }
+
+  const addToPortfolio = (outcomes: Outcome[]) => addSecurities(db, prices, outcomes.flatMap((o) => (o.result === 'added' && o.depot) || []), today())
 
   /** Failed files that need no other try until the file, the taught layouts or the app change */
   const tried = new Set<string>()
@@ -165,6 +173,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
         problem = e.message
       }
     }
+    await addToPortfolio(outcomes)
     const failed = await refreshPrices(db, prices)
     if (outcomes.length) db.forgetUndo()
     const read = summary(outcomes, before) || (problem ? '' : cloud ? (found ? 'No new statements in Nextcloud.' : NO_FILES) : 'Nextcloud is not connected yet; set it up under Statements.')
@@ -179,11 +188,13 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
       if (f.size > MAX_BYTES) outcomes.push({ result: 'failed', error: 'The file is larger than 20 MB.' })
       else outcomes.push(await addFile(db, { name: f.name.slice(0, 200), source: 'upload', bytes: new Uint8Array(await f.arrayBuffer()) }, today()))
     }
+    await addToPortfolio(outcomes)
+    if (outcomes.some((o) => o.result === 'added' && o.depot)) db.forgetUndo()
     return reply(c, summary(outcomes, before) || 'These statements were already read.')
   }))
   api.put('/statements/:id', bodyLimit({ maxSize: 4096 }), async (c) => {
     const id = Number(c.req.param('id')), body = await json(c)
-    const file = db.get('SELECT name, from_date, to_date FROM files WHERE id = ? AND error IS NULL', id)
+    const file = db.get('SELECT name, from_date, to_date FROM files WHERE id = ? AND error IS NULL AND depot IS NULL', id)
     if (!file) throw new UserError('This file is no longer listed.')
     if (![body.from, body.to].every((d) => d === undefined || isDate(d))) throw new UserError('Pick a valid date.')
     const entries = db.all<{ date: string }>('SELECT date FROM bookings WHERE file = ?', id) as Entry[]
@@ -204,6 +215,8 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
     db.forgetUndo()
     return reply(c, `${file.name} and its bookings removed.${file.path ? ' It stays in Nextcloud, but is not read again.' : ''}`)
   })
+  // Not during a refresh, which could bring half of it back.
+  api.delete('/accounts/:id', (c) => alone(async () => reply(c, removeAccount(db, c.req.param('id'), connection()?.folder ?? ''))))
 
   /* Teaching the app a PDF layout */
   const pdf = async (c: Context) => {
@@ -227,6 +240,7 @@ export function createApp({ db, prices, password, nextcloud: fromEnv, web, today
       db.run('INSERT INTO formats (bank, added, rule) VALUES (?, ?, ?)', format.bank, today(), JSON.stringify(format))
       const before = bookings(db).length
       const read = (await readAgain(db, today())).filter((o) => o.result === 'added')
+      await addToPortfolio(read)
       db.run('UPDATE files SET from_date = ?, to_date = ? WHERE hash = ? AND error IS NULL', from, to, hash)
       db.forgetUndo()
       return reply(c, `${format.bank} learned. ${summary(read, before)}`)

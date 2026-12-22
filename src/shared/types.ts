@@ -16,7 +16,7 @@ export interface Flow {
 }
 
 /** One of the user's own places for money: a bank account (`account:` and its id), Tagesgeld or the portfolio. */
-export type Place = `account:${string}` | 'savings' | 'portfolio' | 'none'
+export type Place = `account:${string}` | 'savings' | `savings:${number}` | 'portfolio' | 'none'
 
 /** Money moved between the user's own accounts */
 export interface Transfer {
@@ -75,8 +75,15 @@ export interface Trade {
   date: string
   shares: number
   cents: number
-  kind: 'opening' | 'buy' | 'sell' | 'plan' | 'correction'
+  /** Moved: from or to another depot, or exchanged */
+  kind: 'opening' | 'buy' | 'sell' | 'plan' | 'correction' | 'moved'
   estimated: boolean
+  /** The file it was read from; such entries change only with the file */
+  source?: string
+  /** The number a correction sets */
+  total?: 'shares' | 'paid' | null
+  /** Entered by hand, but documents explain a part of it, so the number shown is what remains */
+  adjusted?: boolean
 }
 
 export interface Portfolio {
@@ -101,22 +108,44 @@ export interface SavingsLine {
   date: string
   cents: number
   note: string
+  track: number
   kind: 'move' | 'set' | 'plan' | 'interest' | 'transfer'
 }
 
-export interface Savings {
+/**
+ * Tagesgeld that is kept apart from other Tagesgeld. It may move from bank to bank; several tracks run at the same time.
+ * Its balance is calculated, and corrected by the statements of its accounts.
+ */
+export interface Track {
+  id: number
+  /** How transfers name it */
+  place: Place
+  /** Where the money is now */
+  bank: string | null
   phases: Phase[]
+  /** The rate at that bank, if it was entered */
   current: Phase | null
-  /** The calculated balance, corrected by the statements of joined accounts */
   balance: number
-  /** With Tagesgeld accounts that are followed by their statements alone */
-  total: number
   accrued: number
   interestThisYear: number
   interestTotal: number
   plan: { cents: number; day: number; next: string }
+  /** Ids of its accounts with statements */
+  accounts: string[]
+  /** Whether one of these is at the bank where the money is now */
+  followed: boolean
+}
+
+export interface Savings {
+  tracks: Track[]
+  /** Sums over all tracks */
+  balance: number
+  accrued: number
+  interestThisYear: number
+  interestTotal: number
   log: SavingsLine[]
-  history: { date: string; balance: number }[]
+  /** `parts` are the balances of the tracks, in their order */
+  history: { date: string; balance: number; parts: number[] }[]
   /** Whether deposits come from bank statements, and how many are too old for the first balance here */
   linked: boolean
   tooOld: number
@@ -133,11 +162,15 @@ export interface Account {
   /** Null when no file of this account has a balance */
   balance: number | null
   asOf: string
+  /** How many statements it was read from */
+  files: number
   /** Moved here (or away) after its last statement, as seen in another account's statement */
   since: number
   kind: AccountKind
-  /** Tagesgeld only: its statements correct the calculated balance. Otherwise it is added to it. */
-  joined: boolean
+  /** First day of its statements */
+  first: string
+  /** Tagesgeld only */
+  track: number | null
 }
 
 export interface WealthPoint { date: string; accounts: number; savings: number; portfolio: number }
@@ -164,6 +197,8 @@ export interface FileInfo {
   to: string | null
   checked: boolean
   bookings: number
+  /** Kind of depot document, for example "Purchase"; null for statements of bank accounts */
+  depot: string | null
   /** Of these, how many are counted from another file, because the periods overlap */
   elsewhere: number
   /** A PDF of unknown layout that the user can show the app how to read */
