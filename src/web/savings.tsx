@@ -4,7 +4,7 @@ import type { SavingsLine, Track } from '../shared/types.ts'
 import { sameBank } from '../stores/fold.ts'
 import { LineChart, StackChart } from './charts.tsx'
 import { Confirm, Edit, Field, LineForm } from './controls.tsx'
-import { COLORS, dec, eur, nice, plural, signed } from './format.ts'
+import { COLORS, dec, eur, nice, plural, signed, sum } from './format.ts'
 import { useApp } from './hooks.ts'
 import { beforeStart, NoData, Outside, PeriodBar, usePeriod, within } from './period.tsx'
 
@@ -44,16 +44,20 @@ export function SavingsView() {
       </>
     )
   }
+  // What the bank has not paid out yet is in neither of them, so that they add up to the balance.
+  const interest = s.credited, paid = s.balance - interest, plan = sum(tracks, (t) => t.plan.cents)
+  const planned = tracks.filter((t) => t.plan.cents > 0), saver = one ?? (planned.length === 1 ? planned[0] : null)
   const color = (t: Track) => COLORS[tracks.indexOf(t) % COLORS.length]
   const sorted = [...tracks].sort((a, b) => b.balance - a.balance || a.id - b.id)
   return (
     <>
       <h1>Tagesgeld</h1>
       <dl className="sum">
-        <div><dd>{one ? <Edit kind="euro" value={one.balance} label="Balance" dated={today} save={(value, date) => edit('savings.balance', { track: one.id, value, date })} /> : eur(s.balance)}</dd><dt>{one ? `Balance, ${trackName(one)}` : 'All Tagesgeld'}</dt></div>
-        {one?.current && <div><dd><Edit kind="percent" value={one.current.rate} label="Interest rate" save={(value) => edit('phase.set', { id: one.current!.id, field: 'rate', value })} /></dd><dt>Interest a year</dt></div>}
-        <div><dd>{eur(s.interestThisYear)}</dd><dt>Interest in {today.slice(0, 4)}</dt></div>
-        {tracks.some((t) => t.current) && <div><dd>{eur(s.accrued)}</dd><dt>Earned, not paid out yet</dt></div>}
+        <div><dd>{one ? <Edit kind="euro" value={one.balance} label="Balance" dated={today} save={(value, date) => edit('savings.balance', { track: one.id, value, date })} /> : eur(s.balance)}</dd><dt>Value today</dt></div>
+        <div><dd>{eur(paid)}</dd><dt>Paid in</dt></div>
+        <div><dd>{signed(interest)}</dd><dt>Interest ({eur(s.interestThisYear)} in {today.slice(0, 4)})</dt></div>
+        <div><dd>{saver ? <Edit kind="euro" value={saver.plan.cents} label={`Sparplan a month at ${trackName(saver)}`} save={(amount) => edit('savings.plan', { track: saver.id, amount })} /> : eur(plan, 0)}</dd>
+          <dt>Sparplan a month{!saver && <> <button type="button" className="link" onClick={() => document.querySelector('.tracks')?.scrollIntoView({ block: 'start' })}>Change</button></>}</dt></div>
       </dl>
       {tracks.map((t) => <Notice key={t.id} track={t} />)}
       <PeriodBar />
@@ -64,10 +68,10 @@ export function SavingsView() {
           {one ? <LineChart dates={history.map((h) => h.date)} series={[{ name: 'Balance', color: 'var(--ink)', values: history.map((h) => h.balance), filled: true }]}
             marks={one.phases.filter((p, i, all) => p.from <= history.at(-1)!.date && !(all[i + 1] && all[i + 1].from <= history[0].date)).map((p) => ({ date: p.from, label: `${p.bank} ${dec(p.rate)} %` }))} />
             : <StackChart dates={history.map((h) => h.date)} layers={tracks.map((t, i) => ({ name: trackName(t), color: color(t), values: history.map((h) => h.parts[i]) }))} />}
-          <p className="small soft foot">{period.title}: {signed(change)} with interest.{!one && ' Calculated interest is before tax, credited monthly.'}</p>
+          <p className="small soft foot">{period.title}: {signed(change)} with interest.{!one && ' Calculated interest is before tax, credited monthly.'}{s.accrued > 0 && ` Earned, but not paid out yet: ${eur(s.accrued)}.`}</p>
         </> : <NoData title={period.title} soon={s.history.length < 2} />}
       </section>
-      <section className="panel">
+      <section className="panel tracks">
         <header><h2>Banks and rates</h2><button type="button" className="btn alt" aria-expanded={form === 'bank'} onClick={() => toggle('bank')}>Add another account</button></header>
         {form === 'bank' && bankForm(null)}
         {sorted.map((t) => <TrackBlock key={t.id} track={t} color={one ? null : color(t)} open={form === t.id} toggle={() => toggle(t.id)}>{bankForm(t)}</TrackBlock>)}

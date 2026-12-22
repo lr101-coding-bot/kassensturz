@@ -67,7 +67,7 @@ The overview adds up bank accounts, Tagesgeld and portfolio for each day. Money 
 
 ## Bank accounts
 
-All bank accounts in one chart, with the current balance of each. A balance can be entered for today or for an earlier day that no statement with a balance covers. Later bookings are added to it, and the next statement with a balance takes over. For an account whose files print no balance, the days before are worked out backwards from its bookings.
+All bank accounts in one chart, income over time below it, and the current balance of each account. A balance can be entered for today or for an earlier day that no statement with a balance covers. Later bookings are added to it, and the next statement with a balance takes over. For an account whose files print no balance, the days before are worked out backwards from its bookings.
 
 ## Tagesgeld
 

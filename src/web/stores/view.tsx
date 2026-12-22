@@ -66,10 +66,10 @@ export function StoresView({ view, setView, goToStatements }: { view: StoresStat
         <PacePanel when={when} shops={shops} spending={spending} bills={bills?.cents ?? 0} />
         <CategoryPanel groups={view.pieBills ? groupsOf(rows) : groups} bills={bills?.cents ?? 0} withBills={view.pieBills} setWithBills={(on) => setView({ ...view, pieBills: on })}
           onPick={(n) => { const id = groups.some((g) => g.name === n) ? groupId(n) : BILLS; setView({ ...view, grouped: true, open: new Set([id]) }); setTarget(id) }} />
-        <TilesPanel rows={shown} grouped={grouped} bills={bills?.cents ?? 0} compared={shopRows.some((r) => r.before)} onPick={(n) => { if (grouped) reveal(groupId(n)); else location.hash = storeUrl(n) }} onBills={() => reveal(BILLS)}
+        <TilesPanel rows={shown} grouped={grouped} bills={bills?.cents ?? 0} compared={shopRows.some((r) => r.before)} onPick={(n) => { if (grouped) reveal(groupId(n)); else location.hash = storeUrl(n) }} onOthers={() => document.querySelector('.stores-panel')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })} onBills={() => reveal(BILLS)}
           setGrouped={(g) => setView({ ...view, grouped: g, open: new Set() })} />
       </div>
-      <section className="panel">
+      <section className="panel stores-panel">
         {unsorted.length > 0 && (
           <div className="info"><b>{unsorted.slice(0, 3).map((r) => r.name).join(', ')}</b>{unsorted.length > 3 && ` and ${unsorted.length - 3} more`} {unsorted.length > 1 ? 'have' : 'has'} no category. Open the store to pick one.</div>
         )}
@@ -103,18 +103,17 @@ function NotSpent({ income, transfers }: { income: Flow[]; transfers: Transfer[]
 
 /** Which account sent how much to which. Where only one side is known, the user says once which the other one is. */
 function Transfers({ list }: { list: Transfer[] }) {
-  const { state: { spending, wealth, portfolio, savings }, edit } = useApp()
+  const { state: { spending, wealth, savings }, edit } = useApp()
   const rows = [...Map.groupBy(list, (t) => JSON.stringify([t.from, t.to, t.account, t.name, !!t.arrived])).entries()]
     .map(([key, all]) => ({ key, ...all[0], cents: sum(all, (t) => t.cents), count: all.length }))
     .sort((a, b) => +!!(a.from && a.to) - +!!(b.from && b.to) || b.cents - a.cents)
   const open = rows.filter((r) => !r.from || !r.to).length
   const [startOpen] = useState(open > 0)
   const account = (id: string) => { const a = wealth.accounts.find((x) => x.id === id); return a ? `${accountName(a, wealth.accounts)}${a.kind === 'savings' ? ' (Tagesgeld)' : ''}` : 'Removed account' }
-  const depot = portfolio.bank ? `Portfolio (${portfolio.bank})` : 'Portfolio'
   const tagesgeld = (p: Place) => { const t = savings.tracks.find((x) => x.place === p); return t?.bank ? `${t.bank} (Tagesgeld)` : 'Tagesgeld' }
   // Accounts with statements are in the list already.
   const byHand = savings.tracks.filter((t) => !t.followed).map((t) => t.place)
-  const place = (p: Place | null) => (p == null ? '?' : p === 'savings' || p.startsWith('savings:') ? tagesgeld(p) : p === 'portfolio' ? depot : p === 'none' ? 'Account not tracked here' : account(p.slice(8)))
+  const place = (p: Place | null) => (p == null ? '?' : p === 'savings' || p.startsWith('savings:') ? tagesgeld(p) : p === 'portfolio' ? 'Portfolio' : p === 'none' ? 'Account not tracked here' : account(p.slice(8)))
   return (
     <details open={startOpen}>
       <summary>{Chevron}<b>Between your accounts</b><span className="soft small">{open ? <span className="est">{open} to assign</span> : 'neither spending nor income'}</span><b className="num">{plural(sum(rows, (r) => r.count), 'transfer')}</b></summary>
@@ -127,7 +126,7 @@ function Transfers({ list }: { list: Transfer[] }) {
               <select aria-label={`${r.from === here ? 'Where does' : 'Where did'} “${r.name}” ${r.from === here ? 'go' : 'come from'}?`} value={other ?? ''} onChange={(e) => void edit('transfer.route', { account: r.account, name: r.name, target: e.target.value })}>
                 <option value="">{other ? 'Not set' : r.from === here ? 'Where to?' : 'Where from?'}</option>
                 {wealth.accounts.filter((a) => a.id !== r.account).map((a) => <option key={a.id} value={`account:${a.id}`}>{account(a.id)}</option>)}
-                {[...new Set<Place>([...(byHand.length ? byHand : ['savings' as const]), ...(other?.startsWith('savings') ? [other] : [])])].map((p) => <option key={p} value={p}>{tagesgeld(p)}</option>)}<option value="portfolio">{depot}</option><option value="none">Not tracked here</option>
+                {[...new Set<Place>([...(byHand.length ? byHand : ['savings' as const]), ...(other?.startsWith('savings') ? [other] : [])])].map((p) => <option key={p} value={p}>{tagesgeld(p)}</option>)}<option value="portfolio">Portfolio</option><option value="none">Not tracked here</option>
               </select>
             )}{spending.markedOwn.includes(r.name) && <button type="button" className="link" onClick={() => void edit('store.own', { name: r.name, on: false })}>Count it again</button>}</td>
             <td className="num">{eur(r.cents)}</td>

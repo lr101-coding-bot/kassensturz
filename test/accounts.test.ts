@@ -42,7 +42,7 @@ test('a Tagesgeld account leaves the bank balance and counts as Tagesgeld, from 
   assert.deepEqual([on(s, '2026-02-02'), on(s, '2026-02-10'), on(s, '2026-02-11'), on(s, TODAY)], [[99000, 500000], [99000, 500500], [79000, 520500], [68000, 530900]])
   assert.deepEqual(s.wealth.history.slice(0, -6).map((h) => h.accounts + h.savings), total.slice(0, -6), 'moving an account changes no total')
   assert.equal(s.wealth.year - change, 10000, 'only the transfer that has now a destination is no longer missing')
-  assert.deepEqual([s.savings.balance, s.savings.balance, s.savings.interestTotal], [530900, 530900, 900])
+  assert.deepEqual([s.savings.balance, s.savings.credited, s.savings.interestTotal], [530900, 900, 900])
   assert.deepEqual(s.savings.log.map((l) => [l.date, l.cents, l.note]), [['2026-03-05', 10000, 'Sparen'], ['2026-02-28', 400, 'Interest, ING'], ['2026-02-11', 20000, 'Erika Muster'], ['2026-02-03', 500, 'Interest, ING']])
   s = (await send('/undo')).state
   s = (await edit('account.kind', { account: B, kind: 'bank' })).state
@@ -242,14 +242,6 @@ test('a yearly Tagesgeld statement does not stretch the months that spending is 
   await add(B, 'ING', ['01.03.2025;ING;Zinsen;x;1,00;101,00', '09.03.2026;ING;Zinsen;x;1,00;102,00'])
   const s = (await edit('account.kind', { account: B, kind: 'savings' })).state
   assert.deepEqual([s.spending.from, s.spending.everyday], ['2025-03-01', { from: '2026-02-02', upTo: '2026-03-05' }])
-})
-
-test('the portfolio has a bank, and undo brings the old one back', async () => {
-  const { edit, send } = start()
-  await edit('portfolio.bank', { value: 'ING' })
-  assert.equal((await edit('portfolio.bank', { value: 'Sparda' })).state.portfolio.bank, 'Sparda')
-  assert.equal((await send('/undo')).state.portfolio.bank, 'ING')
-  assert.equal((await edit('portfolio.bank', { value: null })).state.portfolio.bank, null)
 })
 
 test('bank names are compared loosely', () => {

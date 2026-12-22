@@ -33,7 +33,9 @@ Spending is organised by store (Aldi, Amazon), not by category. Categories are g
 - English UI, German bank terms kept, amounts formatted 1.234,56 € (confirmed).
 - Overview: key figures first, then all money together as a stacked chart (bank accounts, Tagesgeld, portfolio), then spending (confirmed).
 - A store opens its own page; only categories and regular bills unfold in the table (confirmed).
-- Bank accounts is the second page: all accounts in one chart, then the current balance of each, which can be changed (confirmed).
+- Bank accounts is the second page: all accounts in one chart, then income over time, then the current balance of each, which can be changed (confirmed).
+- Bank accounts, Portfolio and Tagesgeld begin with four figures of the same kind: value today, what was paid in, what it earned, and the amount per month (confirmed). The portfolio names no bank, because it is at several (confirmed).
+- Stores too small for a readable tile are summed up as “Others” (confirmed), in a line below the tiles like the regular bills.
 - One period filter (Month, Year, All; Year by default) for Overview, Bank accounts, Portfolio and Tagesgeld together. Its arrows stay in place whatever the month is called, and “Today” jumps back to the current month or year (confirmed). It sits below the numbers that are always as of now, and above everything it changes (confirmed).
 - Grouping and search are small and sit beside what they change (confirmed).
 - Overview has three rows of charts and no more: all money together, Pace next to a pie by category, then the tiles. No calendar, no income and spending chart, no line with the total (confirmed). On phones they are under each other. "By category" turns the tiles into categories and folds the table (confirmed).

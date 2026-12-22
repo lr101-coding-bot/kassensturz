@@ -185,13 +185,6 @@ export const edits: Record<string, (c: Context) => string> = {
   },
 
   /* portfolio */
-  'portfolio.bank': ({ db, body }) => {
-    db.run('DELETE FROM depot')
-    if (body.value == null) return 'Bank removed from your portfolio.'
-    const bank = text(body, 'value', 'The bank', 40)
-    db.run('INSERT INTO depot VALUES (?)', bank)
-    return `Your portfolio is at ${bank}.`
-  },
   'etf.set': ({ db, body, today }) => {
     const e = row(db, 'etfs', body)
     const day = body.date == null ? today : date(body, 'date', 'The date', today), when = day === today ? '' : ` on ${german(day)}`

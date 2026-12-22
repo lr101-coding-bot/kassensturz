@@ -11,7 +11,7 @@ const worth = (e: Etf) => Math.round(e.shares * (e.price ?? 0) * 100)
 const Gain = ({ value, paid }: { value: number; paid: number }) => <>{signed(value - paid)}{paid > 0 && <span className="small soft block">{percent((value / paid - 1) * 100)}</span>}</>
 
 export function PortfolioView() {
-  const { state: { portfolio, wealth, savings, today }, send, edit } = useApp()
+  const { state: { portfolio, today }, send, edit } = useApp()
   const period = usePeriod()
   const { trades, history } = portfolio, listed = trades.filter((t) => period.has(t.date)), shown = within(history, period)
   const then = beforeStart(history, period.start) ?? { value: 0, paid: 0 }, last = shown.at(-1)
@@ -48,7 +48,6 @@ export function PortfolioView() {
     )
   }
 
-  const banks = [...new Set([...wealth.accounts.map((a) => a.bank), ...savings.tracks.flatMap((t) => t.phases.map((p) => p.bank))])]
   const cells = (e: Etf) => ({
     shares: <><Edit kind="number" digits={3} value={e.shares} label={`Shares of ${e.name}`} dated={today} save={set(e, 'shares')} />{e.estimated > 0.00005 && <span className="est block">{dec(e.estimated, 3)} estimated</span>}</>,
     price: <><Edit kind="euro" value={e.price == null ? null : Math.round(e.price * 100)} label={`Price of ${e.name}`} save={set(e, 'price')} />{e.priceDate && <span className="small soft block">{e.manualPrice ? 'entered by you' : e.priceDate === today ? 'today' : nice(e.priceDate)}</span>}</>,
@@ -66,7 +65,6 @@ export function PortfolioView() {
   return (
     <>
       <h1>Portfolio</h1>
-      <p className="held">Held at <Edit kind="text" value={portfolio.bank} optional empty="Add the bank" label="Bank of your portfolio" suggest={banks} save={(value) => edit('portfolio.bank', { value })} /></p>
       <dl className="sum">
         <div><dd>{eur(value)}</dd><dt>Value today</dt></div>
         <div><dd>{eur(paid)}</dd><dt>Paid in</dt></div>

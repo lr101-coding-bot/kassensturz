@@ -65,7 +65,7 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
   const opening = assumed ? real(addDays(firstReal, -1)) : 0
   const byDay = new Map<string, number>()
   const now = at(today)
-  const result: Run = { id: track, bank: now.bank ?? phases[0]?.bank ?? null, followed: now.bank != null && has(now.bank), phases, current: now.phase, balance: 0, accrued: 0, interestThisYear: 0, interestTotal: 0, plan, log: [], days: [], tooOld: 0, replaced: 0, savedOn: (d: string) => byDay.get(d) ?? (start && d < start ? opening : 0) }
+  const result: Run = { id: track, bank: now.bank ?? phases[0]?.bank ?? null, followed: now.bank != null && has(now.bank), phases, current: now.phase, balance: 0, accrued: 0, interestThisYear: 0, interestTotal: 0, credited: 0, plan, log: [], days: [], tooOld: 0, replaced: 0, savedOn: (d: string) => byDay.get(d) ?? (start && d < start ? opening : 0) }
   if (!start) return result
   // Before the first entry here the balance is unknown, so earlier transfers have nothing to be added to.
   result.tooOld = transfers.filter((m) => m.date < start).length
@@ -73,7 +73,7 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
   const all = [...transfers, ...joined.flatMap((a) => a.arrivals.map((m) => asMove(m))), ...moves]
   const late = new Set(all.slice(transfers.length, all.length - moves.length))
   // `counted` is the part of the accrued interest that the sums already have.
-  let balance = opening, accrued = 0, counted = 0, total = 0, year = 0
+  let balance = opening, accrued = 0, counted = 0, total = 0, year = 0, credited = 0
   const earn = (cents: number, d: string) => { total += cents; if (d.slice(0, 4) === today.slice(0, 4)) year += cents }
   const bookedOn = joined.map((a) => Map.groupBy(a.bookings, (b) => b.date))
   const log: SavingsLine[] = [], push = (l: Omit<SavingsLine, 'track'>) => log.push({ ...l, track })
@@ -84,7 +84,7 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
     if (isReal) {
       for (const [i, a] of joined.entries()) for (const b of bookedOn[i].get(d) ?? []) {
         const interest = b.cents > 0 && INTEREST.test(`${b.kind} ${b.name} ${b.text}`)
-        if (interest && !b.skipped) { earn(b.cents - counted, d); accrued = counted = 0 }
+        if (interest && !b.skipped) { credited += b.cents; earn(b.cents - counted, d); accrued = counted = 0 }
         push({ date: d, cents: b.cents, note: interest ? `Interest, ${a.bank}` : b.name || b.kind || 'Booking', kind: 'transfer', ...marks(b) })
       }
       balance = real(d)
@@ -112,12 +112,13 @@ function runTrack({ track, phases, moves, plans, today, transfers, joined, known
     if (creditDay) {
       const cents = Math.round(accrued)
       balance += cents
+      credited += cents
       accrued = counted = 0
       if (cents) push({ date: d, cents, note: bank ? `Interest, ${bank}` : 'Interest', kind: 'interest' })
     }
     if (creditDay || d === start || d === today) result.days.push(d)
   }
-  return { ...result, balance, accrued: Math.round(accrued), interestThisYear: Math.round(year), interestTotal: Math.round(total), log: log.reverse() }
+  return { ...result, balance, accrued: Math.round(accrued), interestThisYear: Math.round(year), interestTotal: Math.round(total), credited, log: log.reverse() }
 }
 
 const marks = ({ line, edited, skipped }: Changed) => ({ line, edited, skipped })
@@ -193,7 +194,7 @@ function follow(db: Db, today: string, all: Linked[]) {
   const savedOn = (d: string) => sum((t) => t.savedOn(d))
   const savings: Savings = {
     tracks: runs.map(({ log, days, tooOld, replaced, savedOn, ...track }) => track),
-    balance: sum((t) => t.balance), accrued: sum((t) => t.accrued), interestThisYear: sum((t) => t.interestThisYear), interestTotal: sum((t) => t.interestTotal),
+    balance: sum((t) => t.balance), accrued: sum((t) => t.accrued), interestThisYear: sum((t) => t.interestThisYear), interestTotal: sum((t) => t.interestTotal), credited: sum((t) => t.credited),
     log: runs.flatMap((t) => t.log).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
     history: [...new Set(runs.flatMap((t) => t.days))].sort().map((date) => ({ date, balance: savedOn(date), parts: runs.map((t) => t.savedOn(date)) })),
     linked, tooOld: sum((t) => t.tooOld), replaced: sum((t) => t.replaced),

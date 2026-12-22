@@ -4,6 +4,8 @@ import { LineChart, StackChart, type Layer } from './charts.tsx'
 import { Confirm, Edit } from './controls.tsx'
 import { accountName, COLORS, eur, iban, nice, plural, signed, sum } from './format.ts'
 import { useApp } from './hooks.ts'
+import { IncomePanel } from './income.tsx'
+import { fullMonths } from './months.ts'
 import { beforeStart, NoData, Outside, PeriodBar, usePeriod, within } from './period.tsx'
 
 const KINDS: [AccountKind, string][] = [['bank', 'Bank account'], ['savings', 'Tagesgeld'], ['none', 'Not in total']]
@@ -12,7 +14,7 @@ const now = (a: Account) => (a.balance == null ? null : a.balance + a.since)
 export const knownOn = (a: Account) => [a.asOf, ...a.corrections.filter((c) => c.used).map((c) => c.date)].sort().at(-1)!
 
 export function AccountsView() {
-  const { state: { wealth, today }, send, edit } = useApp()
+  const { state: { wealth, spending, today }, send, edit } = useApp()
   const period = usePeriod()
   const [all, setAll] = useState(false)
   const { accounts, history } = wealth
@@ -33,6 +35,7 @@ export function AccountsView() {
   const rank = (a: Account) => (counted.includes(a) ? 0 : a.kind === 'bank' ? 1 : a.kind === 'savings' ? 2 : 3)
   const sorted = [...accounts].sort((a, b) => rank(a) - rank(b) || (now(b) ?? 0) - (now(a) ?? 0))
 
+  const months = new Set(fullMonths(spending.everyday))
   const shown = counted.length ? within(history, period) : []
   const since = (start: string) => (history.at(-1)?.accounts ?? 0) - (beforeStart(history, start) ?? history[0])?.accounts
   const change = shown.length ? shown.at(-1)!.accounts - (beforeStart(history, period.start) ?? shown[0]).accounts : 0
@@ -48,11 +51,12 @@ export function AccountsView() {
     <>
       <h1>Bank accounts</h1>
       <dl className="sum">
-        <div><dd>{eur(total)}</dd><dt>All bank accounts</dt></div>
+        <div><dd>{eur(total)}</dd><dt>Value today</dt></div>
         {counted.length > 0 && <>
           <div><dd>{signed(since(`${today.slice(0, 7)}-01`), 0)}</dd><dt>This month</dt></div>
           <div><dd>{signed(since(`${today.slice(0, 4)}-01-01`), 0)}</dd><dt>This year</dt></div>
         </>}
+        {months.size > 0 && <div><dd>{eur(sum(spending.income.filter((f) => months.has(f.date.slice(0, 7))), (f) => f.cents) / months.size, 0)}</dd><dt>Income a month ({months.size === 1 ? 'last full month' : `last ${months.size} months`})</dt></div>}
       </dl>
       <PeriodBar />
       <section className="panel">
@@ -64,6 +68,7 @@ export function AccountsView() {
         </> : counted.length ? <NoData title={period.title} soon={history.length < 2} />
           : <p className="soft">None of your bank accounts has a balance yet. Enter one below, and the chart is worked out from its bookings.</p>}
       </section>
+      <IncomePanel />
       <section className="panel">
         <header><h2>Your accounts</h2></header>
         <p className="small soft tip-line">Click a balance to change it, for today or an earlier day. Later bookings are added to it, and the next statement with a balance takes over.</p>

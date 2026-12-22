@@ -89,7 +89,7 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [
 ]
 
 /** What the user edits by hand, and so what "Undo" brings back. Parents come before children. */
-const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'depot', 'excluded', 'line_edits', 'balances']
+const EDITABLE = ['categories', 'stores', 'aliases', 'own_accounts', 'etfs', 'trades', 'phases', 'moves', 'savings_plans', 'uncounted_accounts', 'routes', 'savings_accounts', 'excluded', 'line_edits', 'balances']
 
 type Row = Record<string, any>
 

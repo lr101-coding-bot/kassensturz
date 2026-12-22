@@ -1,22 +1,10 @@
-import { daysIn } from '../shared/dates.ts'
-import type { Place, Spending } from '../shared/types.ts'
+import type { Place } from '../shared/types.ts'
 import { knownOn } from './accounts.tsx'
 import { StackChart } from './charts.tsx'
 import { dec, eur, LONG_MONTHS, nice, signed, sum } from './format.ts'
 import { useApp } from './hooks.ts'
+import { fullMonths } from './months.ts'
 import { NoData, usePeriod, within } from './period.tsx'
-
-const monthAfter = (key: string) => { const [y, m] = key.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}` }
-
-/** The last twelve months that statements cover from beginning to end. A half month would distort every average. */
-function fullMonths({ from, upTo }: Spending['everyday']): string[] {
-  if (!from || !upTo) return []
-  const months: string[] = []
-  let key = +from.slice(8) <= 4 ? from.slice(0, 7) : monthAfter(from.slice(0, 7))
-  const last = +upTo.slice(8) === daysIn(+upTo.slice(0, 4), +upTo.slice(5, 7)) ? upTo.slice(0, 7) : null
-  for (; key < upTo.slice(0, 7) || key === last; key = monthAfter(key)) months.push(key)
-  return months.slice(-12)
-}
 
 /** What do I have, and am I doing fine? Always as of now, whatever period is chosen. */
 export function WealthNow() {
@@ -63,7 +51,7 @@ export function WealthChart() {
   const layers = [
     { key: 'accounts', name: 'Bank accounts', color: 'var(--w1)', href: '#accounts', there: wealth.accounts.some((a) => a.kind === 'bank' && a.balance != null) },
     { key: 'savings', name: 'Tagesgeld', color: 'var(--w2)', href: '#tagesgeld', there: savings.tracks.length > 0 },
-    { key: 'portfolio', name: portfolio.bank ? `Portfolio, ${portfolio.bank}` : 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
+    { key: 'portfolio', name: 'Portfolio', color: 'var(--w3)', href: '#portfolio', there: portfolio.etfs.length > 0 },
   ] as const
   const there = layers.filter((l) => l.there)
   const old = wealth.accounts.filter((a) => a.kind === 'bank' && a.balance != null).map(knownOn).sort()[0]

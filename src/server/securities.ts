@@ -1,6 +1,5 @@
 import type { DepotDocument } from '../parsers/depot.ts'
 import { isIsin } from '../parsers/depot.ts'
-import { sameBank } from '../stores/fold.ts'
 import type { Db } from './db.ts'
 import { savePrices, type PriceSource } from './prices.ts'
 
@@ -27,15 +26,6 @@ export async function addSecurities(db: Db, prices: PriceSource, docs: DepotDocu
     if (db.get('SELECT 1 FROM etfs WHERE isin = ? AND symbol = isin', isin)) {
       for (const e of entries) if (e.price) db.run('INSERT OR IGNORE INTO prices VALUES (?, ?, ?, 1)', isin, e.date, e.price)
     }
-  }
-  // Depots at two banks are one portfolio here, so both are named.
-  for (const bank of new Set(docs.filter((d) => d.entries.length && d.bank !== 'Depot').map((d) => d.bank))) {
-    const old = db.get('SELECT bank FROM depot')?.bank as string | undefined
-    if (old?.split(' + ').some((b) => sameBank(b, bank))) continue
-    const both = old ? `${old} + ${bank}` : bank
-    if (both.length > 40) continue
-    db.run('DELETE FROM depot')
-    db.run('INSERT INTO depot VALUES (?)', both)
   }
   return added
 }

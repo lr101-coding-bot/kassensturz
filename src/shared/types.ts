@@ -87,8 +87,6 @@ export interface Trade {
 }
 
 export interface Portfolio {
-  /** Where the shares are held, if the user said so */
-  bank: string | null
   etfs: Etf[]
   trades: Trade[]
   history: { date: string; value: number; paid: number }[]
@@ -137,6 +135,8 @@ export interface Track {
   accrued: number
   interestThisYear: number
   interestTotal: number
+  /** Interest that is part of the balance; the rest of it was paid in */
+  credited: number
   plan: { cents: number; day: number; next: string }
   /** Ids of its accounts with statements */
   accounts: string[]
@@ -151,6 +151,8 @@ export interface Savings {
   accrued: number
   interestThisYear: number
   interestTotal: number
+  /** Interest that is part of the balance; the rest of it was paid in */
+  credited: number
   log: SavingsLine[]
   /** `parts` are the balances of the tracks, in their order */
   history: { date: string; balance: number; parts: number[] }[]

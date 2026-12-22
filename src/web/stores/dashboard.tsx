@@ -76,11 +76,23 @@ function squarify(rows: Row[], W: number, H: number): Tile[] {
   return out
 }
 
-export function TilesPanel({ rows, grouped, bills, compared, onPick, onBills, setGrouped }: { rows: Row[]; grouped: boolean; bills: number; compared: boolean; onPick: (name: string) => void; onBills: () => void; setGrouped: (grouped: boolean) => void }) {
+/** As many of the largest as get a tile with room for a name. The others are left for one line below. */
+function tilesFor(rows: Row[], W: number, H: number): Tile[] {
+  for (let n = Math.min(rows.length, 60); n > 1; n--) {
+    // A single one is better shown small than called "others".
+    if (n === rows.length - 1) continue
+    const tiles = squarify(rows.slice(0, n), W, H)
+    if (tiles.every((t) => t.w >= 48 && t.h >= 28)) return tiles
+  }
+  return squarify(rows.slice(0, 1), W, H)
+}
+
+export function TilesPanel({ rows, grouped, bills, compared, onPick, onOthers, onBills, setGrouped }: { rows: Row[]; grouped: boolean; bills: number; compared: boolean; onPick: (name: string) => void; onOthers: () => void; onBills: () => void; setGrouped: (grouped: boolean) => void }) {
   const narrow = useNarrow()
   const [ref, { width: W }] = useSize<HTMLDivElement>()
   const H = narrow ? 360 : 290
   const list = rows.filter((r) => r.cents > 0).sort((a, b) => b.cents - a.cents)
+  const tiles = W > 0 && list.length ? tilesFor(list, W, H) : [], others = tiles.length ? list.slice(tiles.length) : []
   const change = (r: Row) => {
     const d = r.cents - r.before
     return !compared ? '' : !r.before ? 'new' : Math.abs(d) < 50 ? 'same as before' : `${eur(Math.abs(d), 0)} ${d > 0 ? 'more' : 'less'}`
@@ -93,7 +105,7 @@ export function TilesPanel({ rows, grouped, bills, compared, onPick, onBills, se
       </header>
       {list.length ? (
         <div className="tiles" ref={ref} style={{ height: H }}>
-          {W > 0 && squarify(list, W, H).map(({ row, x, y, w, h }) => {
+          {tiles.map(({ row, x, y, w, h }) => {
             const words = row.name.split(' '), longest = Math.max(...words.map((s) => s.length))
             const size = w < 92 || h < 60 || w < longest * 8.4 + 24 ? 12 : 15, pad = size === 12 ? 14 : 24
             const lines = w >= row.name.length * size * 0.56 + pad + (grouped ? 16 : 0) ? 1 : words.length
@@ -117,6 +129,7 @@ export function TilesPanel({ rows, grouped, bills, compared, onPick, onBills, se
           })}
         </div>
       ) : <p className="soft" ref={ref}>Nothing spent in stores.</p>}
+      {others.length > 0 && <button type="button" className="billbar rest" onClick={onOthers} data-tip={[...others.slice(0, 6).map((r) => `${r.name} ${eur(r.cents)}`), ...(others.length > 6 ? [`and ${others.length - 6} more`] : [])].join('\n')}><span><b>Others</b> <span className="soft">{others.length} smaller {grouped ? 'categories' : 'stores'}</span></span><span>{eur(sum(others, (r) => r.cents))}</span></button>}
       {bills > 0 && <button type="button" className="billbar" onClick={onBills}><b>Regular bills</b><span>{eur(bills)}</span></button>}
     </section>
   )

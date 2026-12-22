@@ -58,7 +58,7 @@ test('new securities are added with market prices, and the same order counts onc
   const a = ing({ shares: 2, price: 100, fee: 5, day: '15.01.2026' }), again = ing({ shares: 2, price: 100, fee: 5, day: '15.01.2026', name: 'Printed again' })
   const r = await upload(['a.pdf', a], ['again.pdf', again], ['same day.pdf', ing({ shares: 2, price: 100, fee: 5, day: '15.01.2026', order: '10000002.001' })], ['div.pdf', dividend()], ['apple.pdf', ing({ isin: APPLE, name: 'Apple', shares: 3, price: 200, day: '16.01.2026' })])
   assert.equal(r.message, '5 depot documents read, with 4 entries for your portfolio.')
-  assert.deepEqual([etf(r.state), etf(r.state, APPLE), r.state.portfolio.bank], [[4, 41000], [3, 60000], 'ING'])
+  assert.deepEqual([etf(r.state), etf(r.state, APPLE)], [[4, 41000], [3, 60000]])
   assert.equal(r.state.portfolio.etfs[0].name, 'Vanguard All-World')
   assert.deepEqual([r.state.wealth.accounts, r.state.spending.upTo, r.state.files.every((f) => f.depot)], [[], null, true], 'a depot is no bank account')
   const sold = await upload(['s.pdf', ing({ shares: 1, price: 130, day: '01.02.2026', sale: true, order: '10000003.001' })])
@@ -105,7 +105,7 @@ test('a Depotauszug sets the shares of its day, later purchases add to it', asyn
 test('the same ETF at two banks: each depot keeps its own shares', async () => {
   const { upload, edit } = start()
   let s = (await upload(['ing.pdf', ing({ shares: 5, price: 100, day: '02.02.2025' })], ['dkb.pdf', dkb({ shares: 5, price: 100, day: '02.02.2025' })])).state
-  assert.deepEqual([etf(s), s.portfolio.bank], [[10, 100000], 'ING + DKB'], 'equal purchases on one day at two banks are two')
+  assert.deepEqual(etf(s), [10, 100000], 'equal purchases on one day at two banks are two')
   // This list is about the other bank only.
   s = (await upload(['Depotauszug_ING.csv', text(`ING Depotbestand vom 31.12.2025\n\nISIN;Bezeichnung;Stück;Kurs;Kurswert EUR\n${WORLD};V;7;100,00;700,00\n`)])).state
   assert.deepEqual(etf(s), [12, 120000])
